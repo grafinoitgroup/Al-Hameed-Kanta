@@ -12,7 +12,9 @@ import {
   Usb,
 } from 'lucide-react';
 import type {
+  PaperSizeOption,
   PendingVehicle,
+  PrinterInfo,
   StationSettings,
   TicketRecord,
   UserRole,
@@ -27,10 +29,12 @@ import {
   parseSerialWeight,
 } from '../utils/weighingMath';
 import { ReceiptSlip, type ReceiptSlipData } from './ReceiptSlip';
+import { PrinterSelectorBar } from './PrinterSelectorBar';
 
 interface WeighingTerminalProps {
   role: UserRole;
   settings: StationSettings;
+  printers: PrinterInfo[];
   nextSerialNo: number;
   pendingVehicles: PendingVehicle[];
   onSavePending: (pending: PendingVehicle) => void;
@@ -41,6 +45,8 @@ interface WeighingTerminalProps {
     executePrint?: () => Promise<void> | void
   ) => void;
   onSavePdf: (slip: ReceiptSlipData, completedTicketId?: string) => void;
+  onChangePrinterSettings: (patch: { printerName?: string; paperSize?: PaperSizeOption }) => void;
+  onRefreshPrinters: () => void;
 }
 
 interface SerialPortLike {
@@ -52,12 +58,15 @@ interface SerialPortLike {
 export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   role,
   settings,
+  printers,
   nextSerialNo,
   pendingVehicles,
   onSavePending,
   onCompleteTicket,
   onPrintSlip,
   onSavePdf,
+  onChangePrinterSettings,
+  onRefreshPrinters,
 }) => {
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -206,7 +215,10 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
 
   const executeSlipPrint = async () => {
     if (window.electronAPI?.silentPrint) {
-      await window.electronAPI.silentPrint();
+      await window.electronAPI.silentPrint({
+        printerName: settings.printerName ?? '',
+        paperSize: settings.paperSize ?? 'A4',
+      });
     } else {
       window.print();
     }
@@ -720,7 +732,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
             <div>
               <h2 className="text-base font-bold text-slate-900">Live Receipt Slip Preview</h2>
               <p className="text-xs text-slate-500">
-                210mm × 95mm half-A4 landscape layout ·{' '}
+                Paper: {settings.paperSize ?? 'A4'} ·{' '}
                 {window.electronAPI?.silentPrint ? 'Electron Silent Print Ready' : 'Browser Print Ready'}
               </p>
             </div>
@@ -743,6 +755,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               </button>
             </div>
           </div>
+
+          <PrinterSelectorBar
+            settings={settings}
+            printers={printers}
+            onChange={onChangePrinterSettings}
+            onRefreshPrinters={onRefreshPrinters}
+          />
 
           <div className="overflow-x-auto bg-slate-100 border border-slate-200 rounded-lg p-3 flex justify-center">
             <div className="shadow-md border border-slate-300 bg-white shrink-0">

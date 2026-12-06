@@ -1,6 +1,7 @@
 import type {
   AuditLogEntry,
   AuthSession,
+  PaperSizeOption,
   PendingVehicle,
   StationSettings,
   TicketRecord,
@@ -12,6 +13,7 @@ import {
   formatIsoDate,
   formatTicketDate,
   formatTicketTime,
+  normalizePaperSize,
 } from '../utils/weighingMath';
 
 const DB_NAME = 'al_hameed_kanta_db';
@@ -23,9 +25,35 @@ const LS_KEYS = {
   PENDING: 'alhameed_pending_v1',
   AUDIT: 'alhameed_audit_v1',
   SETTINGS: 'alhameed_settings_v1',
+  PRINTER_PREFS: 'alhameed_printer_prefs_v1',
   SESSION: 'alhameed_session_v1',
   SEEDED: 'alhameed_seeded_v1',
 };
+
+export interface LocalPrinterPrefs {
+  printerName: string;
+  paperSize: PaperSizeOption;
+}
+
+export function loadPrinterPrefs(): LocalPrinterPrefs {
+  const saved = readLocalJson<Partial<LocalPrinterPrefs>>(LS_KEYS.PRINTER_PREFS);
+  return {
+    printerName: typeof saved?.printerName === 'string' ? saved.printerName : '',
+    paperSize: normalizePaperSize(saved?.paperSize),
+  };
+}
+
+export function savePrinterPrefs(prefs: Partial<LocalPrinterPrefs>): LocalPrinterPrefs {
+  const current = loadPrinterPrefs();
+  const next: LocalPrinterPrefs = {
+    printerName:
+      typeof prefs.printerName === 'string' ? prefs.printerName : current.printerName,
+    paperSize:
+      prefs.paperSize !== undefined ? normalizePaperSize(prefs.paperSize) : current.paperSize,
+  };
+  writeLocalJson(LS_KEYS.PRINTER_PREFS, next);
+  return next;
+}
 
 export const DEFAULT_SETTINGS: StationSettings = {
   titleUrdu: 'الحمید کمپیوٹرئزڈ کانٹا',
@@ -46,6 +74,8 @@ export const DEFAULT_SETTINGS: StationSettings = {
     admin: '7676',
     super_admin: '8585',
   },
+  printerName: '',
+  paperSize: 'A4',
   updatedAt: new Date().toISOString(),
 };
 
@@ -291,18 +321,24 @@ export async function loadInitialKantaState(): Promise<HydratedKantaState> {
 
   if (!seededFlag && !idbTickets && !lsTickets) {
     const seed = buildSeedData();
+    const printerPrefs = loadPrinterPrefs();
+    const initialSettings: StationSettings = {
+      ...DEFAULT_SETTINGS,
+      printerName: printerPrefs.printerName,
+      paperSize: printerPrefs.paperSize,
+    };
     await Promise.all([
       saveTickets(seed.tickets),
       savePendingVehicles(seed.pendingVehicles),
       saveAuditLogs(seed.auditLogs),
-      saveSettings(DEFAULT_SETTINGS),
+      saveSettings(initialSettings),
     ]);
     localStorage.setItem(LS_KEYS.SEEDED, '1');
     return {
       tickets: seed.tickets,
       pendingVehicles: seed.pendingVehicles,
       auditLogs: seed.auditLogs,
-      settings: DEFAULT_SETTINGS,
+      settings: initialSettings,
     };
   }
 
@@ -314,9 +350,16 @@ export async function loadInitialKantaState(): Promise<HydratedKantaState> {
     loadedPins.admin === '2222' &&
     loadedPins.super_admin === '9999';
 
+  const printerPrefs = loadPrinterPrefs();
   const resolvedSettings: StationSettings = {
     ...DEFAULT_SETTINGS,
     ...(existingSettings ?? {}),
+    printerName: printerPrefs.printerName || existingSettings?.printerName || '',
+    paperSize: normalizePaperSize(
+      localStorage.getItem(LS_KEYS.PRINTER_PREFS)
+        ? printerPrefs.paperSize
+        : existingSettings?.paperSize
+    ),
     pins: isLegacyDefaults
       ? DEFAULT_SETTINGS.pins
       : {

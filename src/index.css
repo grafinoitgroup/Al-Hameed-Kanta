@@ -51,8 +51,8 @@
 
 @media print {
   @page {
-    size: 210mm 95mm;
-    margin: 0;
+    size: A4 portrait;
+    margin: 6mm;
   }
 
   html,
@@ -60,9 +60,9 @@
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
-    width: 210mm !important;
-    height: 95mm !important;
-    overflow: hidden !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -73,12 +73,9 @@
 
   #print-only-portal {
     display: block !important;
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 210mm !important;
-    height: 95mm !important;
-    margin: 0 !important;
+    position: relative !important;
+    width: 100% !important;
+    margin: 0 auto !important;
     padding: 0 !important;
     background: #ffffff !important;
     z-index: 99999 !important;
@@ -87,7 +84,7 @@
   #print-only-portal .receipt-paper {
     box-shadow: none !important;
     border: none !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     width: 210mm !important;
     height: 95mm !important;
   }
@@ -106,7 +103,7 @@
     display: block !important;
     position: static !important;
     width: 100% !important;
-    padding: 8mm !important;
+    padding: 4mm !important;
     background: #ffffff !important;
     color: #000000 !important;
   }

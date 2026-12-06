@@ -1,5 +1,5 @@
 import React from 'react';
-import type { StationSettings } from '../types/kanta';
+import type { SilentPrintOptions, StationSettings } from '../types/kanta';
 import { calculateMaunds37324, calculateMaunds40, calculateNetWeight } from '../utils/weighingMath';
 
 export interface ReceiptSlipData {
@@ -16,9 +16,12 @@ export interface ReceiptSlipData {
   secondWeightTime?: string;
 }
 
-export async function printSlipDocument(): Promise<void> {
+export async function printSlipDocument(options?: SilentPrintOptions): Promise<void> {
   if (window.electronAPI?.silentPrint) {
-    await window.electronAPI.silentPrint();
+    await window.electronAPI.silentPrint({
+      printerName: options?.printerName ?? '',
+      paperSize: options?.paperSize ?? 'A4',
+    });
   } else {
     window.print();
   }

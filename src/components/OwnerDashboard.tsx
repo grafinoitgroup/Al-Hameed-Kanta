@@ -9,7 +9,13 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import type { StationSettings, TicketRecord, UserRole } from '../types/kanta';
+import type {
+  PaperSizeOption,
+  PrinterInfo,
+  StationSettings,
+  TicketRecord,
+  UserRole,
+} from '../types/kanta';
 import {
   calculateMaunds37324,
   calculateMaunds40,
@@ -22,15 +28,19 @@ import {
   formatTicketTime,
   ticketsToCsv,
 } from '../utils/weighingMath';
+import { PrinterSelectorBar } from './PrinterSelectorBar';
 
 interface OwnerDashboardProps {
   role: UserRole;
   tickets: TicketRecord[];
   nextSerialNo: number;
   settings: StationSettings;
+  printers: PrinterInfo[];
   onSaveTicket: (ticket: TicketRecord, isNew: boolean) => void;
   onReprint: (ticket: TicketRecord) => void;
   onSavePdf: (ticket: TicketRecord) => void;
+  onChangePrinterSettings: (patch: { printerName?: string; paperSize?: PaperSizeOption }) => void;
+  onRefreshPrinters: () => void;
 }
 
 interface EditorState {
@@ -55,9 +65,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   tickets,
   nextSerialNo,
   settings,
+  printers,
   onSaveTicket,
   onReprint,
   onSavePdf,
+  onChangePrinterSettings,
+  onRefreshPrinters,
 }) => {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -187,7 +200,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         if (window.electronAPI?.silentPrint) {
-          Promise.resolve(window.electronAPI.silentPrint())
+          Promise.resolve(
+            window.electronAPI.silentPrint({
+              printerName: settings.printerName ?? '',
+              paperSize: settings.paperSize ?? 'A4',
+            })
+          )
             .catch(() => {
               window.print();
             })
@@ -339,6 +357,13 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             </button>
           </div>
         </div>
+
+        <PrinterSelectorBar
+          settings={settings}
+          printers={printers}
+          onChange={onChangePrinterSettings}
+          onRefreshPrinters={onRefreshPrinters}
+        />
 
         {/* High-Density Ledger Table */}
         <div className="overflow-x-auto border border-slate-200 rounded-lg">

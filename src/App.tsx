@@ -10,7 +10,9 @@ import type {
   AuditActionType,
   AuditLogEntry,
   AuthSession,
+  PaperSizeOption,
   PendingVehicle,
+  PrinterInfo,
   StationSettings,
   TicketRecord,
   UserRole,
@@ -19,9 +21,11 @@ import {
   DEFAULT_SETTINGS,
   getNextSerialNumber,
   loadInitialKantaState,
+  loadPrinterPrefs,
   loadSavedSession,
   saveAuditLogs,
   savePendingVehicles,
+  savePrinterPrefs,
   saveSession,
   saveSettings,
   saveTickets,
@@ -89,8 +93,48 @@ export default function App() {
 
   const [activePrintSlip, setActivePrintSlip] = useState<ReceiptSlipData | null>(null);
   const [activePdfSlip, setActivePdfSlip] = useState<ReceiptSlipData | null>(null);
+  const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const pdfCaptureRef = useRef<HTMLDivElement | null>(null);
   const initialCloudPulledRef = useRef(false);
+
+  const refreshPrinters = useCallback(() => {
+    if (window.electronAPI?.getPrinters) {
+      window.electronAPI
+        .getPrinters()
+        .then((list) => {
+          if (Array.isArray(list)) {
+            setPrinters(list);
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshPrinters();
+  }, [refreshPrinters]);
+
+  // Inject dynamic @page paper size rules (default A4)
+  useEffect(() => {
+    const paperSize: PaperSizeOption = settings.paperSize ?? 'A4';
+    const styleId = 'kanta-page-size-style';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+
+    if (paperSize === 'Half-A4') {
+      styleEl.textContent = `@media print { @page { size: 210mm 95mm; margin: 0; } #print-only-portal .receipt-paper { zoom: 1; } }`;
+    } else if (paperSize === 'A5') {
+      styleEl.textContent = `@media print { @page { size: A5 landscape; margin: 5mm; } #print-only-portal .receipt-paper { zoom: 0.94; } }`;
+    } else if (paperSize === 'Letter') {
+      styleEl.textContent = `@media print { @page { size: Letter portrait; margin: 6mm; } #print-only-portal .receipt-paper { zoom: 0.96; } }`;
+    } else {
+      styleEl.textContent = `@media print { @page { size: A4 portrait; margin: 6mm; } #print-only-portal .receipt-paper { zoom: 0.94; } }`;
+    }
+  }, [settings.paperSize]);
 
   // Hydrate offline-first state from IndexedDB / localStorage
   useEffect(() => {
@@ -173,15 +217,21 @@ export default function App() {
             { tickets, pendingVehicles, auditLogs, settings, deletedPendingIds },
             pulled
           );
+          const localPrefs = loadPrinterPrefs();
+          const mergedWithLocalPrinter: StationSettings = {
+            ...merged.settings,
+            printerName: localPrefs.printerName,
+            paperSize: localPrefs.paperSize,
+          };
           setTickets(merged.tickets);
           setPendingVehicles(merged.pendingVehicles);
           setAuditLogs(merged.auditLogs);
-          setSettings(merged.settings);
+          setSettings(mergedWithLocalPrinter);
           await Promise.all([
             saveTickets(merged.tickets),
             savePendingVehicles(merged.pendingVehicles),
             saveAuditLogs(merged.auditLogs),
-            saveSettings(merged.settings),
+            saveSettings(mergedWithLocalPrinter),
           ]);
         }
       }
@@ -268,7 +318,13 @@ export default function App() {
       document.title = buildReceiptPdfFilename(slip.serialNo, slip.vehicleNumber).replace(/\.pdf$/i, '');
       window.requestAnimationFrame(() => {
         window.setTimeout(() => {
-          const runner = customPrintRunner ?? printSlipDocument;
+          const runner =
+            customPrintRunner ??
+            (() =>
+              printSlipDocument({
+                printerName: settings.printerName ?? '',
+                paperSize: settings.paperSize ?? 'A4',
+              }));
           Promise.resolve(runner())
             .catch(() => {
               window.print();
@@ -279,28 +335,32 @@ export default function App() {
         }, 60);
       });
     },
-    []
+    [settings.printerName, settings.paperSize]
   );
 
-  // Trigger 1-click Save as PDF (210mm x 95mm landscape PDF download)
-  const triggerSavePdf = useCallback((slip: ReceiptSlipData) => {
-    setActivePdfSlip(slip);
-    const filename = buildReceiptPdfFilename(slip.serialNo, slip.vehicleNumber);
-    window.requestAnimationFrame(() => {
-      window.setTimeout(async () => {
-        try {
-          if (window.electronAPI?.saveAsPdf) {
-            await window.electronAPI.saveAsPdf(filename);
-          } else if (pdfCaptureRef.current) {
-            await exportReceiptElementToPdf(pdfCaptureRef.current, slip);
+  // Trigger 1-click Save as PDF respecting selected paper size (default A4)
+  const triggerSavePdf = useCallback(
+    (slip: ReceiptSlipData) => {
+      setActivePdfSlip(slip);
+      const filename = buildReceiptPdfFilename(slip.serialNo, slip.vehicleNumber);
+      const selectedPaperSize: PaperSizeOption = settings.paperSize ?? 'A4';
+      window.requestAnimationFrame(() => {
+        window.setTimeout(async () => {
+          try {
+            if (window.electronAPI?.saveAsPdf) {
+              await window.electronAPI.saveAsPdf(filename);
+            } else if (pdfCaptureRef.current) {
+              await exportReceiptElementToPdf(pdfCaptureRef.current, slip, selectedPaperSize);
+            }
+          } catch {
+            // Fallback to native print dialog if canvas export is blocked
+            window.print();
           }
-        } catch {
-          // Fallback to native print dialog if canvas export is blocked
-          window.print();
-        }
-      }, 80);
-    });
-  }, []);
+        }, 80);
+      });
+    },
+    [settings.paperSize]
+  );
 
   const handleLogin = (role: UserRole) => {
     const newSession: AuthSession = {
@@ -481,6 +541,20 @@ export default function App() {
     saveAuditLogs(nextLogs).catch(() => undefined);
   };
 
+  const handleChangePrinterSettings = (patch: {
+    printerName?: string;
+    paperSize?: PaperSizeOption;
+  }) => {
+    const savedPrefs = savePrinterPrefs(patch);
+    const nextSettings: StationSettings = {
+      ...settings,
+      printerName: savedPrefs.printerName,
+      paperSize: savedPrefs.paperSize,
+    };
+    setSettings(nextSettings);
+    saveSettings(nextSettings).catch(() => undefined);
+  };
+
   const handleToggleLicense = (active: boolean) => {
     const nextSettings: StationSettings = {
       ...settings,
@@ -523,11 +597,17 @@ export default function App() {
           { tickets, pendingVehicles, auditLogs, settings, deletedPendingIds },
           pulled
         );
+        const localPrefs = loadPrinterPrefs();
+        const mergedWithLocalPrinter: StationSettings = {
+          ...merged.settings,
+          printerName: localPrefs.printerName,
+          paperSize: localPrefs.paperSize,
+        };
         const nowStr = new Date().toISOString();
         setTickets(merged.tickets);
         setPendingVehicles(merged.pendingVehicles);
         setAuditLogs(merged.auditLogs);
-        setSettings(merged.settings);
+        setSettings(mergedWithLocalPrinter);
         setLastSyncedAt(nowStr);
         try {
           localStorage.setItem('alhameed_last_sync_v1', nowStr);
@@ -538,7 +618,7 @@ export default function App() {
           saveTickets(merged.tickets),
           savePendingVehicles(merged.pendingVehicles),
           saveAuditLogs(merged.auditLogs),
-          saveSettings(merged.settings),
+          saveSettings(mergedWithLocalPrinter),
         ]);
       }
     } finally {
@@ -698,12 +778,15 @@ export default function App() {
             <WeighingTerminal
               role={session.role}
               settings={settings}
+              printers={printers}
               nextSerialNo={nextSerialNo}
               pendingVehicles={pendingVehicles}
               onSavePending={handleSavePending}
               onCompleteTicket={handleCompleteTicket}
               onPrintSlip={(slip, _id, executePrint) => triggerPrint(slip, executePrint)}
               onSavePdf={(slip) => triggerSavePdf(slip)}
+              onChangePrinterSettings={handleChangePrinterSettings}
+              onRefreshPrinters={refreshPrinters}
             />
           )}
 
@@ -711,8 +794,11 @@ export default function App() {
             <RecentSlipsView
               tickets={tickets}
               settings={settings}
+              printers={printers}
               onReprint={handleReprintTicket}
               onSavePdf={handleSavePdfTicket}
+              onChangePrinterSettings={handleChangePrinterSettings}
+              onRefreshPrinters={refreshPrinters}
             />
           )}
 
@@ -723,9 +809,12 @@ export default function App() {
                 tickets={tickets}
                 nextSerialNo={nextSerialNo}
                 settings={settings}
+                printers={printers}
                 onSaveTicket={handleOwnerSaveTicket}
                 onReprint={handleReprintTicket}
                 onSavePdf={handleSavePdfTicket}
+                onChangePrinterSettings={handleChangePrinterSettings}
+                onRefreshPrinters={refreshPrinters}
               />
             )}
 

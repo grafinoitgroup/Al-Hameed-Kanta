@@ -82,6 +82,19 @@ export interface RolePins {
   super_admin: string;
 }
 
+export type PaperSizeOption = 'A4' | 'Half-A4' | 'A5' | 'Letter';
+
+export interface PrinterInfo {
+  name: string;
+  displayName: string;
+  isDefault?: boolean;
+}
+
+export interface SilentPrintOptions {
+  printerName?: string;
+  paperSize?: PaperSizeOption;
+}
+
 export interface StationSettings {
   titleUrdu: string;
   addressUrdu: string;
@@ -97,11 +110,14 @@ export interface StationSettings {
   licenseActive: boolean;
   licenseHolder: string;
   pins: RolePins;
+  printerName?: string;
+  paperSize?: PaperSizeOption;
   updatedAt: string;
 }
 
 export interface ElectronPrintAPI {
-  silentPrint?: () => Promise<void> | void;
+  silentPrint?: (options?: SilentPrintOptions) => Promise<boolean | void> | void;
+  getPrinters?: () => Promise<PrinterInfo[]>;
   saveAsPdf?: (filename?: string) => Promise<void> | void;
 }
 

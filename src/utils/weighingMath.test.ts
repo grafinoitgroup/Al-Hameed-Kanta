@@ -13,8 +13,10 @@ import {
   formatTicketTime,
   buildReceiptPdfFilename,
   computeDailyClosingSummary,
+  normalizePaperSize,
   resolveRoleByPin,
   sanitizeAuditLogForFirestore,
+  sanitizeSettingsForFirestore,
   sanitizeTicketForFirestore,
 } from './weighingMath';
 import type { TicketRecord } from '../types/kanta';
@@ -205,5 +207,37 @@ test('computeDailyClosingSummary totals today vehicles, net weight, maunds, and 
   assert.equal(sanitized.firstWeightTime, '09:15');
   assert.equal(sanitized.secondWeightTime, '11:30');
 });
+
+test('paperSize defaults to A4 and sanitizeSettingsForFirestore excludes local printer prefs', () => {
+  assert.equal(normalizePaperSize(undefined), 'A4');
+  assert.equal(normalizePaperSize('invalid'), 'A4');
+  assert.equal(normalizePaperSize('Half-A4'), 'Half-A4');
+  assert.equal(normalizePaperSize('A5'), 'A5');
+  assert.equal(normalizePaperSize('Letter'), 'Letter');
+
+  const clean = sanitizeSettingsForFirestore({
+    titleUrdu: 'Test',
+    addressUrdu: 'Addr',
+    operatorName: 'Op',
+    operatorPhone1: '0300',
+    operatorPhoneLabel: 'Num',
+    operatorPhone2: '0311',
+    capacityLabel: '80T',
+    serviceBanner: '24h',
+    sloganUrdu: 'Slogan',
+    guaranteeUrdu: 'Guarantee',
+    defaultFee: 400,
+    licenseActive: true,
+    licenseHolder: 'Grafino',
+    pins: { operator: '1234', admin: '7676', super_admin: '8585' },
+    printerName: '  HP LaserJet Pro  ',
+    paperSize: 'Half-A4',
+    updatedAt: '2026-04-28T10:00:00.000Z',
+  });
+  assert.equal('printerName' in clean, false);
+  assert.equal('paperSize' in clean, false);
+  assert.equal(clean.defaultFee, 400);
+});
+
 
 

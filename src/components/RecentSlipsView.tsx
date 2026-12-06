@@ -1,21 +1,28 @@
 import React, { useState } from 'react';
 import { Eye, FileDown, Printer, Search } from 'lucide-react';
-import type { StationSettings, TicketRecord } from '../types/kanta';
+import type { PaperSizeOption, PrinterInfo, StationSettings, TicketRecord } from '../types/kanta';
 import { filterTickets } from '../utils/weighingMath';
 import { ReceiptSlip, type ReceiptSlipData } from './ReceiptSlip';
+import { PrinterSelectorBar } from './PrinterSelectorBar';
 
 interface RecentSlipsViewProps {
   tickets: TicketRecord[];
   settings: StationSettings;
+  printers: PrinterInfo[];
   onReprint: (ticket: TicketRecord) => void;
   onSavePdf: (ticket: TicketRecord) => void;
+  onChangePrinterSettings: (patch: { printerName?: string; paperSize?: PaperSizeOption }) => void;
+  onRefreshPrinters: () => void;
 }
 
 export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
   tickets,
   settings,
+  printers,
   onReprint,
   onSavePdf,
+  onChangePrinterSettings,
+  onRefreshPrinters,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<TicketRecord | null>(tickets[0] ?? null);
@@ -178,6 +185,13 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
               </div>
             )}
           </div>
+
+          <PrinterSelectorBar
+            settings={settings}
+            printers={printers}
+            onChange={onChangePrinterSettings}
+            onRefreshPrinters={onRefreshPrinters}
+          />
 
           {activeSlip ? (
             <div className="overflow-x-auto bg-slate-100 border border-slate-200 rounded-lg p-3 flex justify-center">

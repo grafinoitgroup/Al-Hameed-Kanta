@@ -325,6 +325,13 @@ export function sanitizeAuditLogForFirestore(l: AuditLogEntry): AuditLogEntry {
   return base;
 }
 
+export function normalizePaperSize(value: unknown): import('../types/kanta').PaperSizeOption {
+  if (value === 'Half-A4' || value === 'A5' || value === 'Letter' || value === 'A4') {
+    return value;
+  }
+  return 'A4';
+}
+
 export function sanitizeSettingsForFirestore(s: StationSettings): StationSettings {
   const pinStr = (val: string, fallback: string) => {
     const trimmed = clampString(val, 20, fallback);
