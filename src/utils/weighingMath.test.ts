@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateNetWeight,
+  calculateMaunds40,
+  calculateMaunds37324,
+  parseSerialWeight,
+  computeLedgerStats,
+  filterTickets,
+  ticketsToCsv,
+  validateBackupJson,
+  formatTicketDate,
+  formatTicketTime,
+  buildReceiptPdfFilename,
+  resolveRoleByPin,
+  sanitizeAuditLogForFirestore,
+  sanitizeTicketForFirestore,
+} from './weighingMath';
+import type { TicketRecord } from '../types/kanta';
+
+function makeTicket(overrides: Partial<TicketRecord> = {}): TicketRecord {
+  const firstWeight = overrides.firstWeight ?? 24500;
+  const secondWeight = overrides.secondWeight ?? 12500;
+  const netWeight = calculateNetWeight(firstWeight, secondWeight);
+  return {
+    id: overrides.id ?? 't-1',
+    serialNo: overrides.serialNo ?? 1,
+    vehicleNumber: overrides.vehicleNumber ?? 'AHK1234',
+    customerName: overrides.customerName ?? 'Al-Madina Mills',
+    productName: overrides.productName ?? 'Wheat',
+    firstWeight,
+    secondWeight,
+    netWeight,
+    maunds40: calculateMaunds40(netWeight),
+    maunds37324: calculateMaunds37324(netWeight),
+    fee: overrides.fee ?? 400,
+    dateStr: overrides.dateStr ?? '04/28/2026',
+    timeStr: overrides.timeStr ?? '19:45',
+    isoDate: overrides.isoDate ?? '2026-04-28',
+    createdAt: overrides.createdAt ?? '2026-04-28T14:45:00.000Z',
+    updatedAt: overrides.updatedAt ?? '2026-04-28T14:45:00.000Z',
+    createdByRole: overrides.createdByRole ?? 'operator',
+    syncStatus: overrides.syncStatus ?? 'synced',
+    reprintCount: overrides.reprintCount ?? 0,
+  };
+}
+
+test('net weight uses absolute subtraction regardless of tare/gross order', () => {
+  assert.equal(calculateNetWeight(24500, 12500), 12000);
+  assert.equal(calculateNetWeight(12500, 24500), 12000);
+  assert.equal(calculateNetWeight(10000, 10000), 0);
+});
+
+test('maund calculations match 40kg and 37.324kg formulas to 2 decimals', () => {
+  assert.equal(calculateMaunds40(12000), '300.00');
+  assert.equal(calculateMaunds37324(12000), '321.51');
+  assert.equal(calculateMaunds40(0), '0.00');
+  assert.equal(calculateMaunds37324(3732.4), '100.00');
+});
+
+test('serial weight parser extracts valid weights from weighbridge streams', () => {
+  assert.equal(parseSerialWeight('ST,GS,+ 24580 kg\r\n'), 24580);
+  assert.equal(parseSerialWeight('WT: 012450'), 12450);
+  assert.equal(parseSerialWeight('34,120 kg'), 34120);
+  assert.equal(parseSerialWeight('NOISE_ONLY'), null);
+  assert.equal(parseSerialWeight('999999'), null);
+});
+
+test('date and time formatting produce receipt-exact strings', () => {
+  const d = new Date(2026, 3, 28, 19, 45);
+  assert.equal(formatTicketDate(d), '04/28/2026');
+  assert.equal(formatTicketTime(d), '19:45');
+});
+
+test('ledger stats aggregate daily, monthly, and total weights accurately', () => {
+  const ref = new Date(2026, 3, 28, 12, 0);
+  const tickets = [
+    makeTicket({ id: '1', isoDate: '2026-04-28', fee: 400, firstWeight: 20000, secondWeight: 10000 }),
+    makeTicket({ id: '2', isoDate: '2026-04-12', fee: 500, firstWeight: 30000, secondWeight: 10000 }),
+    makeTicket({ id: '3', isoDate: '2026-03-15', fee: 400, firstWeight: 15000, secondWeight: 10000 }),
+  ];
+
+  const stats = computeLedgerStats(tickets, ref);
+  assert.equal(stats.dailyCash, 400);
+  assert.equal(stats.dailyTickets, 1);
+  assert.equal(stats.monthlyCash, 900);
+  assert.equal(stats.monthlyTickets, 2);
+  assert.equal(stats.totalCash, 1300);
+  assert.equal(stats.totalNetKg, 35000);
+  assert.equal(stats.totalMaunds40, 875);
+});
+
+test('filterTickets supports search query and date range', () => {
+  const tickets = [
+    makeTicket({ id: '1', serialNo: 3, vehicleNumber: 'AHK1234', customerName: 'Bismillah Traders', isoDate: '2026-04-28' }),
+    makeTicket({ id: '2', serialNo: 4, vehicleNumber: 'LHR9921', customerName: 'Haroon Cotton', isoDate: '2026-04-20' }),
+  ];
+
+  assert.equal(filterTickets(tickets, 'AHK').length, 1);
+  assert.equal(filterTickets(tickets, 'cotton').length, 1);
+  assert.equal(filterTickets(tickets, '', '2026-04-25', '2026-04-30').length, 1);
+});
+
+test('CSV export and JSON backup validation work cleanly', () => {
+  const ticket = makeTicket({ vehicleNumber: 'AHK1234', firstWeight: 20000, secondWeight: 12000 });
+  const csv = ticketsToCsv([ticket]);
+  assert.ok(csv.includes('AHK1234'));
+  assert.ok(csv.includes('200.00'));
+
+  const backup = validateBackupJson(JSON.stringify({ tickets: [ticket] }));
+  assert.ok(backup);
+  assert.equal(backup.tickets.length, 1);
+  assert.equal(backup.tickets[0].netWeight, 8000);
+  assert.equal(validateBackupJson('invalid json'), null);
+});
+
+test('PDF receipt filename builder sanitizes vehicle numbers cleanly', () => {
+  assert.equal(buildReceiptPdfFilename(5, 'ahk 1234'), 'AlHameed-Kanta-Slip-5-AHK-1234.pdf');
+  assert.equal(buildReceiptPdfFilename(12, 'LHR-8842'), 'AlHameed-Kanta-Slip-12-LHR-8842.pdf');
+});
+
+test('resolveRoleByPin automatically maps PIN keys to operator, admin, and super_admin', () => {
+  const pins = { operator: '1234', admin: '7676', super_admin: '8585' };
+  assert.equal(resolveRoleByPin('1234', pins), 'operator');
+  assert.equal(resolveRoleByPin(' 7676 ', pins), 'admin');
+  assert.equal(resolveRoleByPin('8585', pins), 'super_admin');
+  assert.equal(resolveRoleByPin('0000', pins), null);
+  assert.equal(resolveRoleByPin('', pins), null);
+});
+
+test('Firestore sanitizers enforce exact schema keys, bounds, and omit undefined targetId', () => {
+  const dirtyTicket = makeTicket({
+    id: 'bad id!@#',
+    serialNo: 0,
+    vehicleNumber: '  AHK-999  ',
+    firstWeight: 250000,
+    secondWeight: -50,
+    fee: 999999,
+    syncStatus: 'pending',
+  });
+  const cleanTicket = sanitizeTicketForFirestore(dirtyTicket);
+  assert.equal(cleanTicket.id, 'bad-id---');
+  assert.equal(cleanTicket.serialNo, 1);
+  assert.equal(cleanTicket.vehicleNumber, 'AHK-999');
+  assert.equal(cleanTicket.firstWeight, 200000);
+  assert.equal(cleanTicket.secondWeight, 0);
+  assert.equal(cleanTicket.netWeight, 200000);
+  assert.equal(cleanTicket.fee, 100000);
+  assert.equal(cleanTicket.syncStatus, 'synced');
+
+  const logNoTarget = sanitizeAuditLogForFirestore({
+    id: 'audit-1',
+    timestamp: '2026-04-28T10:00:00.000Z',
+    action: 'LOGIN',
+    actorRole: 'super_admin',
+    summary: 'Signed in',
+    targetId: undefined,
+    syncStatus: 'pending',
+  });
+  assert.equal('targetId' in logNoTarget, false);
+  assert.equal(logNoTarget.syncStatus, 'synced');
+});
+

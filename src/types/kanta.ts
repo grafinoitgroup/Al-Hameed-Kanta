@@ -1,0 +1,109 @@
+export type UserRole = 'super_admin' | 'admin' | 'operator';
+
+export type SyncStatus = 'pending' | 'synced';
+
+export type AppTab = 'terminal' | 'slips' | 'owner' | 'developer';
+
+export interface AuthSession {
+  role: UserRole;
+  displayName: string;
+  urduRoleTitle: string;
+  loggedInAt: string;
+}
+
+export interface TicketRecord {
+  id: string;
+  serialNo: number;
+  vehicleNumber: string;
+  customerName: string;
+  productName: string;
+  firstWeight: number;
+  secondWeight: number;
+  netWeight: number;
+  maunds40: string;
+  maunds37324: string;
+  fee: number;
+  dateStr: string; // MM/DD/YYYY e.g. 04/28/2026
+  timeStr: string; // HH:mm e.g. 19:45
+  isoDate: string; // YYYY-MM-DD for filtering
+  createdAt: string;
+  updatedAt: string;
+  createdByRole: UserRole;
+  syncStatus: SyncStatus;
+  reprintCount: number;
+}
+
+export interface PendingVehicle {
+  id: string;
+  serialNo: number;
+  vehicleNumber: string;
+  customerName: string;
+  productName: string;
+  firstWeight: number;
+  fee: number;
+  dateStr: string;
+  timeStr: string;
+  isoDate: string;
+  createdAt: string;
+  createdByRole: UserRole;
+  syncStatus: SyncStatus;
+}
+
+export type AuditActionType =
+  | 'FIRST_WEIGHT_SAVED'
+  | 'TICKET_COMPLETED'
+  | 'TICKET_REPRINTED'
+  | 'TICKET_PDF_SAVED'
+  | 'TICKET_EDITED'
+  | 'TICKET_ADDED'
+  | 'SETTINGS_UPDATED'
+  | 'LICENSE_TOGGLED'
+  | 'BACKUP_RESTORED'
+  | 'FORCE_SYNC'
+  | 'LOGIN'
+  | 'LOGOUT';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  action: AuditActionType;
+  actorRole: UserRole;
+  summary: string;
+  targetId?: string;
+  syncStatus: SyncStatus;
+}
+
+export interface RolePins {
+  operator: string;
+  admin: string;
+  super_admin: string;
+}
+
+export interface StationSettings {
+  titleUrdu: string;
+  addressUrdu: string;
+  operatorName: string;
+  operatorPhone1: string;
+  operatorPhoneLabel: string;
+  operatorPhone2: string;
+  capacityLabel: string;
+  serviceBanner: string;
+  sloganUrdu: string;
+  guaranteeUrdu: string;
+  defaultFee: number;
+  licenseActive: boolean;
+  licenseHolder: string;
+  pins: RolePins;
+  updatedAt: string;
+}
+
+export interface ElectronPrintAPI {
+  silentPrint?: () => Promise<void> | void;
+  saveAsPdf?: (filename?: string) => Promise<void> | void;
+}
+
+declare global {
+  interface Window {
+    electronAPI?: ElectronPrintAPI;
+  }
+}

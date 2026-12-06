@@ -1,0 +1,465 @@
+{
+  "tickets": [
+    {
+      "id": "ticket-seed-3",
+      "serialNo": 3,
+      "vehicleNumber": "AHK1234",
+      "customerName": "بسم اللہ رائس ملز",
+      "productName": "دھان / Paddy",
+      "firstWeight": 28450,
+      "secondWeight": 12150,
+      "fee": 400,
+      "dateStr": "12/06/2026",
+      "timeStr": "09:30",
+      "isoDate": "2026-12-06",
+      "createdAt": "2026-12-06T09:30:46.494Z",
+      "updatedAt": "2026-12-06T09:30:46.494Z",
+      "createdByRole": "operator",
+      "syncStatus": "synced",
+      "reprintCount": 0,
+      "netWeight": 16300,
+      "maunds40": "407.50",
+      "maunds37324": "436.72"
+    },
+    {
+      "id": "ticket-seed-2",
+      "serialNo": 2,
+      "vehicleNumber": "LHR-8842",
+      "customerName": "المدینہ کاٹن فیکٹری",
+      "productName": "کپاس / Cotton Seed",
+      "firstWeight": 34200,
+      "secondWeight": 14200,
+      "fee": 500,
+      "dateStr": "12/05/2026",
+      "timeStr": "16:20",
+      "isoDate": "2026-12-05",
+      "createdAt": "2026-12-05T09:30:46.494Z",
+      "updatedAt": "2026-12-05T09:30:46.494Z",
+      "createdByRole": "admin",
+      "syncStatus": "synced",
+      "reprintCount": 1,
+      "netWeight": 20000,
+      "maunds40": "500.00",
+      "maunds37324": "535.85"
+    },
+    {
+      "id": "ticket-seed-1",
+      "serialNo": 1,
+      "vehicleNumber": "BWN-4410",
+      "customerName": "ہارون ٹریڈرز 76/4R",
+      "productName": "گندم / Wheat",
+      "firstWeight": 22800,
+      "secondWeight": 9800,
+      "fee": 400,
+      "dateStr": "12/04/2026",
+      "timeStr": "11:05",
+      "isoDate": "2026-12-04",
+      "createdAt": "2026-12-04T09:30:46.494Z",
+      "updatedAt": "2026-12-04T09:30:46.494Z",
+      "createdByRole": "operator",
+      "syncStatus": "synced",
+      "reprintCount": 0,
+      "netWeight": 13000,
+      "maunds40": "325.00",
+      "maunds37324": "348.30"
+    },
+    {
+      "id": "ticket-1796544572205",
+      "serialNo": 5,
+      "vehicleNumber": "AHK1234",
+      "customerName": "بسم اللہ رائس ملز",
+      "productName": "دھان / Paddy",
+      "firstWeight": 24580,
+      "secondWeight": 12500,
+      "netWeight": 12080,
+      "maunds40": "302.00",
+      "maunds37324": "323.65",
+      "fee": 400,
+      "dateStr": "12/06/2026",
+      "timeStr": "08:09",
+      "isoDate": "2026-12-06",
+      "createdAt": "2026-12-06T08:09:32.205Z",
+      "updatedAt": "2026-12-06T08:09:32.205Z",
+      "createdByRole": "super_admin",
+      "syncStatus": "synced",
+      "reprintCount": 0
+    },
+    {
+      "id": "ticket-1796544733645",
+      "serialNo": 4,
+      "vehicleNumber": "FDL-7190",
+      "customerName": "چشتیہ فلور ملز",
+      "productName": "مکئی / Maize",
+      "firstWeight": 26700,
+      "secondWeight": 14500,
+      "netWeight": 12200,
+      "maunds40": "305.00",
+      "maunds37324": "326.87",
+      "fee": 400,
+      "dateStr": "12/06/2026",
+      "timeStr": "08:12",
+      "isoDate": "2026-12-06",
+      "createdAt": "2026-12-06T08:12:13.645Z",
+      "updatedAt": "2026-12-06T08:12:13.645Z",
+      "createdByRole": "admin",
+      "syncStatus": "synced",
+      "reprintCount": 0
+    },
+    {
+      "id": "ticket-1796544734444",
+      "serialNo": 5,
+      "vehicleNumber": "BWP-9090",
+      "customerName": "Al-Noor Oil Mills",
+      "productName": "Mustard Seed",
+      "firstWeight": 21000,
+      "secondWeight": 11000,
+      "netWeight": 10000,
+      "maunds40": "250.00",
+      "maunds37324": "267.92",
+      "fee": 400,
+      "dateStr": "12/06/2026",
+      "timeStr": "08:12",
+      "isoDate": "2026-12-06",
+      "createdAt": "2026-12-06T08:12:14.444Z",
+      "updatedAt": "2026-12-06T08:12:14.444Z",
+      "createdByRole": "admin",
+      "syncStatus": "synced",
+      "reprintCount": 0
+    },
+    {
+      "id": "ticket-1796545441339",
+      "serialNo": 5,
+      "vehicleNumber": "AHK9988",
+      "customerName": "Al-Hameed Traders",
+      "productName": "Wheat",
+      "firstWeight": 28000,
+      "secondWeight": 12000,
+      "netWeight": 16000,
+      "maunds40": "400.00",
+      "maunds37324": "428.68",
+      "fee": 400,
+      "dateStr": "12/06/2026",
+      "timeStr": "08:24",
+      "isoDate": "2026-12-06",
+      "createdAt": "2026-12-06T08:24:01.339Z",
+      "updatedAt": "2026-12-06T08:24:01.339Z",
+      "createdByRole": "super_admin",
+      "syncStatus": "synced",
+      "reprintCount": 0
+    }
+  ],
+  "pendingVehicles": [
+    {
+      "id": "pending-seed-4",
+      "serialNo": 4,
+      "vehicleNumber": "FDL-7190",
+      "customerName": "چشتیہ فلور ملز",
+      "productName": "مکئی / Maize",
+      "firstWeight": 26700,
+      "fee": 400,
+      "dateStr": "12/06/2026",
+      "timeStr": "09:15",
+      "isoDate": "2026-12-06",
+      "createdAt": "2026-12-06T09:30:46.494Z",
+      "createdByRole": "operator",
+      "syncStatus": "synced"
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "audit-seed-1",
+      "timestamp": "2026-12-04T09:30:46.494Z",
+      "action": "TICKET_COMPLETED",
+      "actorRole": "operator",
+      "summary": "Completed S.No #1 for BWN-4410 (Net: 13,000 Kg, Fee: 400 Rs)",
+      "targetId": "ticket-seed-1",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-seed-2",
+      "timestamp": "2026-12-05T09:30:46.494Z",
+      "action": "TICKET_COMPLETED",
+      "actorRole": "admin",
+      "summary": "Completed S.No #2 for LHR-8842 (Net: 20,000 Kg, Fee: 500 Rs)",
+      "targetId": "ticket-seed-2",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-seed-3",
+      "timestamp": "2026-12-06T09:30:46.494Z",
+      "action": "FIRST_WEIGHT_SAVED",
+      "actorRole": "operator",
+      "summary": "Saved 1st weight for FDL-7190 (26,700 Kg) awaiting tare/gross",
+      "targetId": "pending-seed-4",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544545913-ps2d",
+      "timestamp": "2026-12-06T08:09:05.913Z",
+      "action": "LOGIN",
+      "actorRole": "operator",
+      "summary": "Operator signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544546355-xds7",
+      "timestamp": "2026-12-06T08:09:06.355Z",
+      "action": "LOGOUT",
+      "actorRole": "operator",
+      "summary": "Operator signed out",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544546558-8k8b",
+      "timestamp": "2026-12-06T08:09:06.558Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544569380-9dok",
+      "timestamp": "2026-12-06T08:09:29.380Z",
+      "action": "LOGIN",
+      "actorRole": "operator",
+      "summary": "Operator signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544569717-zep5",
+      "timestamp": "2026-12-06T08:09:29.717Z",
+      "action": "LOGOUT",
+      "actorRole": "operator",
+      "summary": "Operator signed out",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544569876-47dc",
+      "timestamp": "2026-12-06T08:09:29.876Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544572205-75fq",
+      "timestamp": "2026-12-06T08:09:32.205Z",
+      "action": "TICKET_COMPLETED",
+      "actorRole": "super_admin",
+      "summary": "Completed S.No #5 for AHK1234 (Net: 12,080 Kg, Fee: 400 Rs)",
+      "targetId": "ticket-1796544572205",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544730459-mcsw",
+      "timestamp": "2026-12-06T08:12:10.460Z",
+      "action": "LOGIN",
+      "actorRole": "admin",
+      "summary": "Admin / Owner signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544733646-rzpm",
+      "timestamp": "2026-12-06T08:12:13.646Z",
+      "action": "TICKET_COMPLETED",
+      "actorRole": "admin",
+      "summary": "Completed S.No #4 for FDL-7190 (Net: 12,200 Kg, Fee: 400 Rs)",
+      "targetId": "ticket-1796544733645",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544734445-1f8r",
+      "timestamp": "2026-12-06T08:12:14.445Z",
+      "action": "TICKET_ADDED",
+      "actorRole": "admin",
+      "summary": "Added S.No #5 (BWP-9090, Net: 10,000 Kg, Fee: 400 Rs)",
+      "targetId": "ticket-1796544734444",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544736769-8cfo",
+      "timestamp": "2026-12-06T08:12:16.769Z",
+      "action": "LOGOUT",
+      "actorRole": "admin",
+      "summary": "Admin / Owner signed out",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544736969-d3nd",
+      "timestamp": "2026-12-06T08:12:16.969Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796544737280-852h",
+      "timestamp": "2026-12-06T08:12:17.280Z",
+      "action": "FORCE_SYNC",
+      "actorRole": "super_admin",
+      "summary": "Manual force sync triggered from Developer Backend",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545438620-okou",
+      "timestamp": "2026-12-06T08:23:58.620Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545441340-har9",
+      "timestamp": "2026-12-06T08:24:01.340Z",
+      "action": "TICKET_COMPLETED",
+      "actorRole": "super_admin",
+      "summary": "Completed S.No #5 for AHK9988 (Net: 16,000 Kg, Fee: 400 Rs)",
+      "targetId": "ticket-1796545441339",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545446195-owng",
+      "timestamp": "2026-12-06T08:24:06.195Z",
+      "action": "TICKET_PDF_SAVED",
+      "actorRole": "super_admin",
+      "summary": "Saved PDF slip for S.No #5 (AHK9988)",
+      "targetId": "ticket-1796545441339",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545547246-sfym",
+      "timestamp": "2026-12-06T08:25:47.246Z",
+      "action": "LOGIN",
+      "actorRole": "operator",
+      "summary": "Operator signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545598493-omn3",
+      "timestamp": "2026-12-06T08:26:38.493Z",
+      "action": "LOGIN",
+      "actorRole": "operator",
+      "summary": "Operator signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545092842-e6ph",
+      "timestamp": "2026-12-06T08:18:12.842Z",
+      "action": "LOGIN",
+      "actorRole": "admin",
+      "summary": "Admin / Owner signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796545170305-9ola",
+      "timestamp": "2026-12-06T08:19:30.305Z",
+      "action": "TICKET_REPRINTED",
+      "actorRole": "admin",
+      "summary": "Reprinted S.No #3 (AHK1234)",
+      "targetId": "ticket-seed-3",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547594237-ruhm",
+      "timestamp": "2026-12-06T08:59:54.237Z",
+      "action": "LOGOUT",
+      "actorRole": "admin",
+      "summary": "Admin / Owner signed out",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547756274-bdzv",
+      "timestamp": "2026-12-06T09:02:36.274Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547806241-8t77",
+      "timestamp": "2026-12-06T09:03:26.241Z",
+      "action": "LOGIN",
+      "actorRole": "operator",
+      "summary": "Operator signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547806587-vsta",
+      "timestamp": "2026-12-06T09:03:26.588Z",
+      "action": "LOGOUT",
+      "actorRole": "operator",
+      "summary": "Operator signed out",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547806659-ln90",
+      "timestamp": "2026-12-06T09:03:26.659Z",
+      "action": "LOGIN",
+      "actorRole": "admin",
+      "summary": "Admin / Owner signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547806787-ojfh",
+      "timestamp": "2026-12-06T09:03:26.787Z",
+      "action": "LOGOUT",
+      "actorRole": "admin",
+      "summary": "Admin / Owner signed out",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547806854-64li",
+      "timestamp": "2026-12-06T09:03:26.854Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796547845692-jj52",
+      "timestamp": "2026-12-06T09:04:05.692Z",
+      "action": "LOGIN",
+      "actorRole": "operator",
+      "summary": "Operator signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796549449001-dmlk",
+      "timestamp": "2026-12-06T09:30:49.001Z",
+      "action": "LOGIN",
+      "actorRole": "super_admin",
+      "summary": "Super Admin signed into terminal",
+      "syncStatus": "synced"
+    },
+    {
+      "id": "audit-1796549450990-5wxn",
+      "timestamp": "2026-12-06T09:30:50.990Z",
+      "action": "FORCE_SYNC",
+      "actorRole": "super_admin",
+      "summary": "Manual force sync triggered from Developer Backend",
+      "syncStatus": "synced"
+    }
+  ],
+  "settings": {
+    "titleUrdu": "الحمید کمپیوٹرئزڈ کانٹا",
+    "addressUrdu": "بنگلہ روڈ 76/4r ہارون آباد",
+    "operatorName": "محمد آصف علی",
+    "operatorPhone1": "0333-6303476",
+    "operatorPhoneLabel": "آپریٹر نمبر",
+    "operatorPhone2": "0319-4355900",
+    "capacityLabel": "گنجائش 80 ٹن",
+    "serviceBanner": "24 گھنٹے سروس",
+    "sloganUrdu": "ہمارا نصب العین تجارت نہیں خدمت ہے۔",
+    "guaranteeUrdu": "معیار اور مقدار کے ضامن",
+    "defaultFee": 400,
+    "licenseActive": true,
+    "licenseHolder": "Al-Hameed Computerized Kanta · Grafino IT Group",
+    "pins": {
+      "operator": "1234",
+      "admin": "7676",
+      "super_admin": "8585"
+    },
+    "updatedAt": "2026-12-06T09:30:46.314Z"
+  },
+  "lastSyncedAt": "2026-12-06T09:30:51.029Z"
+}

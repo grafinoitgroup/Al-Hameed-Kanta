@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared validation primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRole(role) {
+      return role in ['operator', 'admin', 'super_admin'];
+    }
+
+    function isValidSyncStatus(status) {
+      return status in ['pending', 'synced'];
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+        'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
+        'firstWeight', 'secondWeight', 'netWeight', 'maunds40', 'maunds37324',
+        'fee', 'dateStr', 'timeStr', 'isoDate', 'createdAt', 'updatedAt',
+        'createdByRole', 'syncStatus', 'reprintCount'
+      ])
+      && data.keys().hasOnly([
+        'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
+        'firstWeight', 'secondWeight', 'netWeight', 'maunds40', 'maunds37324',
+        'fee', 'dateStr', 'timeStr', 'isoDate', 'createdAt', 'updatedAt',
+        'createdByRole', 'syncStatus', 'reprintCount'
+      ])
+      && isValidId(data.id)
+      && data.serialNo is number && data.serialNo >= 1 && data.serialNo <= 10000000
+      && data.vehicleNumber is string && data.vehicleNumber.size() >= 1 && data.vehicleNumber.size() <= 32
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+      && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
+      && data.firstWeight is number && data.firstWeight >= 0 && data.firstWeight <= 200000
+      && data.secondWeight is number && data.secondWeight >= 0 && data.secondWeight <= 200000
+      && data.netWeight is number && data.netWeight >= 0 && data.netWeight <= 200000
+      && data.maunds40 is string && data.maunds40.size() <= 24
+      && data.maunds37324 is string && data.maunds37324.size() <= 24
+      && data.fee is number && data.fee >= 0 && data.fee <= 100000
+      && data.dateStr is string && data.dateStr.size() <= 20
+      && data.timeStr is string && data.timeStr.size() <= 20
+      && data.isoDate is string && data.isoDate.size() <= 16
+      && data.createdAt is string && data.createdAt.size() <= 40
+      && data.updatedAt is string && data.updatedAt.size() <= 40
+      && isValidRole(data.createdByRole)
+      && isValidSyncStatus(data.syncStatus)
+      && data.reprintCount is number && data.reprintCount >= 0 && data.reprintCount <= 10000;
+    }
+
+    function isValidPendingVehicle(data) {
+      return data.keys().hasAll([
+        'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
+        'firstWeight', 'fee', 'dateStr', 'timeStr', 'isoDate', 'createdAt',
+        'createdByRole', 'syncStatus'
+      ])
+      && data.keys().hasOnly([
+        'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
+        'firstWeight', 'fee', 'dateStr', 'timeStr', 'isoDate', 'createdAt',
+        'createdByRole', 'syncStatus'
+      ])
+      && isValidId(data.id)
+      && data.serialNo is number && data.serialNo >= 1 && data.serialNo <= 10000000
+      && data.vehicleNumber is string && data.vehicleNumber.size() >= 1 && data.vehicleNumber.size() <= 32
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+      && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
+      && data.firstWeight is number && data.firstWeight >= 0 && data.firstWeight <= 200000
+      && data.fee is number && data.fee >= 0 && data.fee <= 100000
+      && data.dateStr is string && data.dateStr.size() <= 20
+      && data.timeStr is string && data.timeStr.size() <= 20
+      && data.isoDate is string && data.isoDate.size() <= 16
+      && data.createdAt is string && data.createdAt.size() <= 40
+      && isValidRole(data.createdByRole)
+      && isValidSyncStatus(data.syncStatus);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+        'id', 'timestamp', 'action', 'actorRole', 'summary', 'syncStatus'
+      ])
+      && data.keys().hasOnly([
+        'id', 'timestamp', 'action', 'actorRole', 'summary', 'targetId', 'syncStatus'
+      ])
+      && isValidId(data.id)
+      && data.timestamp is string && data.timestamp.size() <= 40
+      && data.action is string && data.action.size() >= 1 && data.action.size() <= 40
+      && isValidRole(data.actorRole)
+      && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+      && (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128))
+      && isValidSyncStatus(data.syncStatus);
+    }
+
+    function isValidStationConfig(data) {
+      return data.keys().hasAll([
+        'titleUrdu', 'addressUrdu', 'operatorName', 'operatorPhone1',
+        'operatorPhoneLabel', 'operatorPhone2', 'capacityLabel',
+        'serviceBanner', 'sloganUrdu', 'guaranteeUrdu', 'defaultFee',
+        'licenseActive', 'licenseHolder', 'pins', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'titleUrdu', 'addressUrdu', 'operatorName', 'operatorPhone1',
+        'operatorPhoneLabel', 'operatorPhone2', 'capacityLabel',
+        'serviceBanner', 'sloganUrdu', 'guaranteeUrdu', 'defaultFee',
+        'licenseActive', 'licenseHolder', 'pins', 'updatedAt'
+      ])
+      && data.titleUrdu is string && data.titleUrdu.size() <= 120
+      && data.addressUrdu is string && data.addressUrdu.size() <= 160
+      && data.operatorName is string && data.operatorName.size() <= 80
+      && data.operatorPhone1 is string && data.operatorPhone1.size() <= 32
+      && data.operatorPhoneLabel is string && data.operatorPhoneLabel.size() <= 60
+      && data.operatorPhone2 is string && data.operatorPhone2.size() <= 32
+      && data.capacityLabel is string && data.capacityLabel.size() <= 60
+      && data.serviceBanner is string && data.serviceBanner.size() <= 60
+      && data.sloganUrdu is string && data.sloganUrdu.size() <= 160
+      && data.guaranteeUrdu is string && data.guaranteeUrdu.size() <= 120
+      && data.defaultFee is number && data.defaultFee >= 0 && data.defaultFee <= 100000
+      && data.licenseActive is bool
+      && data.licenseHolder is string && data.licenseHolder.size() <= 160
+      && data.pins is map
+      && data.pins.keys().hasAll(['operator', 'admin', 'super_admin'])
+      && data.pins.keys().hasOnly(['operator', 'admin', 'super_admin'])
+      && data.pins.operator is string && data.pins.operator.size() >= 3 && data.pins.operator.size() <= 20
+      && data.pins.admin is string && data.pins.admin.size() >= 3 && data.pins.admin.size() <= 20
+      && data.pins.super_admin is string && data.pins.super_admin.size() >= 3 && data.pins.super_admin.size() <= 20
+      && data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    // Connectivity probe document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Completed weighbridge slips
+    match /tickets/{ticketId} {
+      allow get, list: if true;
+      allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId;
+      allow update: if isValidId(ticketId) && isValidTicket(incoming())
+        && incoming().id == existing().id
+        && incoming().serialNo == existing().serialNo
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // Pending vehicles awaiting 2nd weight
+    match /pending_vehicles/{pendingId} {
+      allow get, list: if true;
+      allow create: if isValidId(pendingId) && isValidPendingVehicle(incoming()) && incoming().id == pendingId;
+      allow update: if isValidId(pendingId) && isValidPendingVehicle(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(pendingId);
+    }
+
+    // Append-only system audit logs (immutable after creation)
+    match /audit_logs/{logId} {
+      allow get, list: if true;
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) && incoming().id == logId;
+      allow update, delete: if false;
+    }
+
+    // Station configuration & license settings
+    match /station_config/{configId} {
+      allow get: if configId == 'default';
+      allow create, update: if configId == 'default' && isValidStationConfig(incoming());
+      allow delete: if false;
+    }
+  }
+}

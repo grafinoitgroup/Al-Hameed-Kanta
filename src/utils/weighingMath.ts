@@ -1,0 +1,346 @@
+import type { AuditLogEntry, RolePins, StationSettings, TicketRecord, UserRole } from '../types/kanta';
+
+export function calculateNetWeight(firstWeight: number, secondWeight: number): number {
+  const w1 = Number.isFinite(firstWeight) ? Math.max(0, firstWeight) : 0;
+  const w2 = Number.isFinite(secondWeight) ? Math.max(0, secondWeight) : 0;
+  return Math.round(Math.abs(w1 - w2));
+}
+
+export function calculateMaunds40(netWeight: number): string {
+  const safeNet = Number.isFinite(netWeight) ? Math.max(0, netWeight) : 0;
+  return (safeNet / 40).toFixed(2);
+}
+
+export function calculateMaunds37324(netWeight: number): string {
+  const safeNet = Number.isFinite(netWeight) ? Math.max(0, netWeight) : 0;
+  return (safeNet / 37.324).toFixed(2);
+}
+
+export function formatTicketDate(date: Date): string {
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  return `${mm}/${dd}/${yyyy}`;
+}
+
+export function formatTicketTime(date: Date): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${min}`;
+}
+
+export function formatIsoDate(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Parses raw ASCII chunks emitted by RS-232/USB weighbridge indicators
+ * (e.g. "ST,GS,+ 24580 kg", "WT:012450", "24500\r\n").
+ */
+export function parseSerialWeight(rawChunk: string): number | null {
+  if (!rawChunk || typeof rawChunk !== 'string') return null;
+  const cleaned = rawChunk.replace(/,/g, '').trim();
+  const match = cleaned.match(/[-+]?\s*(\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  const parsed = Number.parseFloat(match[1]);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 200000) {
+    return null;
+  }
+  return Math.round(parsed);
+}
+
+export interface LedgerStats {
+  dailyCash: number;
+  dailyTickets: number;
+  monthlyCash: number;
+  monthlyTickets: number;
+  totalCash: number;
+  totalNetKg: number;
+  totalMaunds40: number;
+  totalSlips: number;
+}
+
+export function computeLedgerStats(
+  tickets: TicketRecord[],
+  referenceDate: Date = new Date()
+): LedgerStats {
+  const todayIso = formatIsoDate(referenceDate);
+  const monthPrefix = todayIso.slice(0, 7); // YYYY-MM
+
+  let dailyCash = 0;
+  let dailyTickets = 0;
+  let monthlyCash = 0;
+  let monthlyTickets = 0;
+  let totalCash = 0;
+  let totalNetKg = 0;
+
+  for (const t of tickets) {
+    const fee = Number.isFinite(t.fee) ? t.fee : 0;
+    const net = Number.isFinite(t.netWeight) ? t.netWeight : 0;
+    totalCash += fee;
+    totalNetKg += net;
+
+    if (t.isoDate === todayIso) {
+      dailyCash += fee;
+      dailyTickets += 1;
+    }
+    if (t.isoDate.startsWith(monthPrefix)) {
+      monthlyCash += fee;
+      monthlyTickets += 1;
+    }
+  }
+
+  return {
+    dailyCash,
+    dailyTickets,
+    monthlyCash,
+    monthlyTickets,
+    totalCash,
+    totalNetKg,
+    totalMaunds40: Number((totalNetKg / 40).toFixed(2)),
+    totalSlips: tickets.length,
+  };
+}
+
+export function filterTickets(
+  tickets: TicketRecord[],
+  searchQuery: string,
+  dateFrom: string = '',
+  dateTo: string = ''
+): TicketRecord[] {
+  const q = searchQuery.trim().toLowerCase();
+  return tickets.filter((t) => {
+    if (dateFrom && t.isoDate < dateFrom) return false;
+    if (dateTo && t.isoDate > dateTo) return false;
+    if (!q) return true;
+    return (
+      t.vehicleNumber.toLowerCase().includes(q) ||
+      t.customerName.toLowerCase().includes(q) ||
+      t.productName.toLowerCase().includes(q) ||
+      String(t.serialNo).includes(q) ||
+      t.dateStr.toLowerCase().includes(q)
+    );
+  });
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value ?? '');
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function ticketsToCsv(tickets: TicketRecord[]): string {
+  const headers = [
+    'S.No',
+    'Date',
+    'Time',
+    'Vehicle Number',
+    'Customer',
+    'Product',
+    '1st Weight (Kg)',
+    '2nd Weight (Kg)',
+    'Net Weight (Kg)',
+    'Maunds @40Kg',
+    'Maunds @37.324Kg',
+    'Fee (Rs)',
+    'Sync Status',
+  ];
+
+  const rows = tickets.map((t) =>
+    [
+      t.serialNo,
+      t.dateStr,
+      t.timeStr,
+      t.vehicleNumber,
+      t.customerName,
+      t.productName,
+      t.firstWeight,
+      t.secondWeight,
+      t.netWeight,
+      t.maunds40,
+      t.maunds37324,
+      t.fee,
+      t.syncStatus,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+
+  return [headers.join(','), ...rows].join('\n');
+}
+
+export interface BackupPayload {
+  tickets: TicketRecord[];
+  auditLogs?: AuditLogEntry[];
+  settings?: StationSettings;
+}
+
+export function validateBackupJson(rawText: string): BackupPayload | null {
+  try {
+    const parsed = JSON.parse(rawText) as Partial<BackupPayload>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tickets)) {
+      return null;
+    }
+    const validTickets = parsed.tickets.filter(
+      (t): t is TicketRecord =>
+        Boolean(t) &&
+        typeof t.id === 'string' &&
+        typeof t.serialNo === 'number' &&
+        typeof t.vehicleNumber === 'string' &&
+        typeof t.firstWeight === 'number' &&
+        typeof t.secondWeight === 'number'
+    );
+    return {
+      tickets: validTickets.map((t) => {
+        const netWeight = calculateNetWeight(t.firstWeight, t.secondWeight);
+        return {
+          ...t,
+          netWeight,
+          maunds40: calculateMaunds40(netWeight),
+          maunds37324: calculateMaunds37324(netWeight),
+        };
+      }),
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : undefined,
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildReceiptPdfFilename(serialNo: number | string, vehicleNumber: string): string {
+  const safeVehicle = (vehicleNumber || 'VEHICLE')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '-');
+  return `AlHameed-Kanta-Slip-${serialNo}-${safeVehicle}.pdf`;
+}
+
+export function resolveRoleByPin(pin: string, pins: RolePins): UserRole | null {
+  const normalized = pin.trim();
+  if (!normalized) return null;
+  if (normalized === pins.super_admin) return 'super_admin';
+  if (normalized === pins.admin) return 'admin';
+  if (normalized === pins.operator) return 'operator';
+  return null;
+}
+
+function clampString(value: unknown, maxLen: number, fallback = ''): string {
+  const str = typeof value === 'string' ? value.trim() : String(value ?? '').trim();
+  const resolved = str || fallback;
+  return resolved.slice(0, maxLen);
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+export function sanitizeFirestoreId(id: string): string {
+  const cleaned = String(id || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 128);
+  return cleaned || `doc-${Date.now()}`;
+}
+
+export function sanitizeTicketForFirestore(t: TicketRecord): TicketRecord {
+  const firstWeight = Math.round(clampNumber(t.firstWeight, 0, 200000, 0));
+  const secondWeight = Math.round(clampNumber(t.secondWeight, 0, 200000, 0));
+  const netWeight = calculateNetWeight(firstWeight, secondWeight);
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: sanitizeFirestoreId(t.id),
+    serialNo: Math.round(clampNumber(t.serialNo, 1, 10000000, 1)),
+    vehicleNumber: clampString(t.vehicleNumber, 32, 'UNKNOWN'),
+    customerName: clampString(t.customerName, 120, 'Walk-in Customer'),
+    productName: clampString(t.productName, 120, 'General Goods'),
+    firstWeight,
+    secondWeight,
+    netWeight,
+    maunds40: calculateMaunds40(netWeight).slice(0, 24),
+    maunds37324: calculateMaunds37324(netWeight).slice(0, 24),
+    fee: Math.round(clampNumber(t.fee, 0, 100000, 0)),
+    dateStr: clampString(t.dateStr, 20, formatTicketDate(new Date())),
+    timeStr: clampString(t.timeStr, 20, formatTicketTime(new Date())),
+    isoDate: clampString(t.isoDate, 16, formatIsoDate(new Date())),
+    createdAt: clampString(t.createdAt, 40, nowIso),
+    updatedAt: clampString(t.updatedAt, 40, nowIso),
+    createdByRole: t.createdByRole === 'admin' || t.createdByRole === 'super_admin' ? t.createdByRole : 'operator',
+    syncStatus: 'synced',
+    reprintCount: Math.round(clampNumber(t.reprintCount, 0, 10000, 0)),
+  };
+}
+
+export function sanitizePendingForFirestore(
+  p: import('../types/kanta').PendingVehicle
+): import('../types/kanta').PendingVehicle {
+  const nowIso = new Date().toISOString();
+  return {
+    id: sanitizeFirestoreId(p.id),
+    serialNo: Math.round(clampNumber(p.serialNo, 1, 10000000, 1)),
+    vehicleNumber: clampString(p.vehicleNumber, 32, 'UNKNOWN'),
+    customerName: clampString(p.customerName, 120, 'Walk-in Customer'),
+    productName: clampString(p.productName, 120, 'General Goods'),
+    firstWeight: Math.round(clampNumber(p.firstWeight, 0, 200000, 0)),
+    fee: Math.round(clampNumber(p.fee, 0, 100000, 0)),
+    dateStr: clampString(p.dateStr, 20, formatTicketDate(new Date())),
+    timeStr: clampString(p.timeStr, 20, formatTicketTime(new Date())),
+    isoDate: clampString(p.isoDate, 16, formatIsoDate(new Date())),
+    createdAt: clampString(p.createdAt, 40, nowIso),
+    createdByRole: p.createdByRole === 'admin' || p.createdByRole === 'super_admin' ? p.createdByRole : 'operator',
+    syncStatus: 'synced',
+  };
+}
+
+export function sanitizeAuditLogForFirestore(l: AuditLogEntry): AuditLogEntry {
+  const base: AuditLogEntry = {
+    id: sanitizeFirestoreId(l.id),
+    timestamp: clampString(l.timestamp, 40, new Date().toISOString()),
+    action: clampString(l.action, 40, 'LOGIN') as AuditLogEntry['action'],
+    actorRole: l.actorRole === 'admin' || l.actorRole === 'super_admin' ? l.actorRole : 'operator',
+    summary: clampString(l.summary, 500, 'System event'),
+    syncStatus: 'synced',
+  };
+  if (l.targetId && String(l.targetId).trim().length > 0) {
+    base.targetId = sanitizeFirestoreId(String(l.targetId));
+  }
+  return base;
+}
+
+export function sanitizeSettingsForFirestore(s: StationSettings): StationSettings {
+  const pinStr = (val: string, fallback: string) => {
+    const trimmed = clampString(val, 20, fallback);
+    return trimmed.length >= 3 ? trimmed : fallback;
+  };
+
+  return {
+    titleUrdu: clampString(s.titleUrdu, 120, 'الحمید کمپیوٹرئزڈ کانٹا'),
+    addressUrdu: clampString(s.addressUrdu, 160, 'بنگلہ روڈ 76/4r ہارون آباد'),
+    operatorName: clampString(s.operatorName, 80, 'محمد آصف علی'),
+    operatorPhone1: clampString(s.operatorPhone1, 32, '0333-6303476'),
+    operatorPhoneLabel: clampString(s.operatorPhoneLabel, 60, 'آپریٹر نمبر'),
+    operatorPhone2: clampString(s.operatorPhone2, 32, '0319-4355900'),
+    capacityLabel: clampString(s.capacityLabel, 60, 'گنجائش 80 ٹن'),
+    serviceBanner: clampString(s.serviceBanner, 60, '24 گھنٹے سروس'),
+    sloganUrdu: clampString(s.sloganUrdu, 160, 'ہمارا نصب العین تجارت نہیں خدمت ہے۔'),
+    guaranteeUrdu: clampString(s.guaranteeUrdu, 120, 'معیار اور مقدار کے ضامن'),
+    defaultFee: Math.round(clampNumber(s.defaultFee, 0, 100000, 400)),
+    licenseActive: Boolean(s.licenseActive),
+    licenseHolder: clampString(s.licenseHolder, 160, 'Al-Hameed Computerized Kanta · Grafino IT Group'),
+    pins: {
+      operator: pinStr(s.pins?.operator, '1234'),
+      admin: pinStr(s.pins?.admin, '7676'),
+      super_admin: pinStr(s.pins?.super_admin, '8585'),
+    },
+    updatedAt: clampString(s.updatedAt, 40, new Date().toISOString()),
+  };
+}
+

@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "TicketRecord": {
+      "title": "TicketRecord",
+      "description": "Completed weighbridge ticket record with net weight and maund calculations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "serialNo": { "type": "number" },
+        "vehicleNumber": { "type": "string", "maxLength": 32 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "productName": { "type": "string", "maxLength": 120 },
+        "firstWeight": { "type": "number" },
+        "secondWeight": { "type": "number" },
+        "netWeight": { "type": "number" },
+        "maunds40": { "type": "string", "maxLength": 24 },
+        "maunds37324": { "type": "string", "maxLength": 24 },
+        "fee": { "type": "number" },
+        "dateStr": { "type": "string", "maxLength": 20 },
+        "timeStr": { "type": "string", "maxLength": 20 },
+        "isoDate": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "createdByRole": { "type": "string", "enum": ["operator", "admin", "super_admin"] },
+        "syncStatus": { "type": "string", "enum": ["pending", "synced"] },
+        "reprintCount": { "type": "number" }
+      },
+      "required": [
+        "id",
+        "serialNo",
+        "vehicleNumber",
+        "customerName",
+        "productName",
+        "firstWeight",
+        "secondWeight",
+        "netWeight",
+        "maunds40",
+        "maunds37324",
+        "fee",
+        "dateStr",
+        "timeStr",
+        "isoDate",
+        "createdAt",
+        "updatedAt",
+        "createdByRole",
+        "syncStatus",
+        "reprintCount"
+      ]
+    },
+    "PendingVehicle": {
+      "title": "PendingVehicle",
+      "description": "Vehicle with 1st weight recorded waiting for 2nd weight",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "serialNo": { "type": "number" },
+        "vehicleNumber": { "type": "string", "maxLength": 32 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "productName": { "type": "string", "maxLength": 120 },
+        "firstWeight": { "type": "number" },
+        "fee": { "type": "number" },
+        "dateStr": { "type": "string", "maxLength": 20 },
+        "timeStr": { "type": "string", "maxLength": 20 },
+        "isoDate": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "createdByRole": { "type": "string", "enum": ["operator", "admin", "super_admin"] },
+        "syncStatus": { "type": "string", "enum": ["pending", "synced"] }
+      },
+      "required": [
+        "id",
+        "serialNo",
+        "vehicleNumber",
+        "customerName",
+        "productName",
+        "firstWeight",
+        "fee",
+        "dateStr",
+        "timeStr",
+        "isoDate",
+        "createdAt",
+        "createdByRole",
+        "syncStatus"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable chronological audit trail entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 40 },
+        "actorRole": { "type": "string", "enum": ["operator", "admin", "super_admin"] },
+        "summary": { "type": "string", "maxLength": 500 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "syncStatus": { "type": "string", "enum": ["pending", "synced"] }
+      },
+      "required": ["id", "timestamp", "action", "actorRole", "summary", "syncStatus"]
+    },
+    "StationSettings": {
+      "title": "StationSettings",
+      "description": "Weighbridge station configuration and receipt branding",
+      "type": "object",
+      "properties": {
+        "titleUrdu": { "type": "string", "maxLength": 120 },
+        "addressUrdu": { "type": "string", "maxLength": 160 },
+        "operatorName": { "type": "string", "maxLength": 80 },
+        "operatorPhone1": { "type": "string", "maxLength": 32 },
+        "operatorPhoneLabel": { "type": "string", "maxLength": 60 },
+        "operatorPhone2": { "type": "string", "maxLength": 32 },
+        "capacityLabel": { "type": "string", "maxLength": 60 },
+        "serviceBanner": { "type": "string", "maxLength": 60 },
+        "sloganUrdu": { "type": "string", "maxLength": 160 },
+        "guaranteeUrdu": { "type": "string", "maxLength": 120 },
+        "defaultFee": { "type": "number" },
+        "licenseActive": { "type": "boolean" },
+        "licenseHolder": { "type": "string", "maxLength": 160 },
+        "pins": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "titleUrdu",
+        "addressUrdu",
+        "operatorName",
+        "operatorPhone1",
+        "operatorPhoneLabel",
+        "operatorPhone2",
+        "capacityLabel",
+        "serviceBanner",
+        "sloganUrdu",
+        "guaranteeUrdu",
+        "defaultFee",
+        "licenseActive",
+        "licenseHolder",
+        "pins",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/TicketRecord" },
+      "description": "Completed weighbridge slips"
+    },
+    "/pending_vehicles/{pendingId}": {
+      "schema": { "$ref": "#/entities/PendingVehicle" },
+      "description": "Vehicles awaiting 2nd weight"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Append-only system audit trail"
+    },
+    "/station_config/{configId}": {
+      "schema": { "$ref": "#/entities/StationSettings" },
+      "description": "Weighbridge station configuration and license status"
+    }
+  }
+}

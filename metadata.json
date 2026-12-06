@@ -1,0 +1,6 @@
+{
+  "name": "Al-Hameed Computerized Kanta",
+  "description": "Hybrid online/offline computerized weighbridge (Kanta) desktop software with exact Urdu/English receipt printing, 3-role access control, Web Serial scale integration, and audit logging by Grafino IT Group.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
