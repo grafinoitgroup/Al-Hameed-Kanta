@@ -239,5 +239,85 @@ test('paperSize defaults to A4 and sanitizeSettingsForFirestore excludes local p
   assert.equal(clean.defaultFee, 400);
 });
 
+test('mergeCloudState respects deletedTicketIds, deletedPendingIds, and deletedAuditLogIds', async () => {
+  const { mergeCloudState } = await import('../services/syncService');
+  const merged = mergeCloudState(
+    {
+      tickets: [makeTicket({ id: 't-keep', serialNo: 2 }), makeTicket({ id: 't-del', serialNo: 1 })],
+      pendingVehicles: [],
+      auditLogs: [
+        {
+          id: 'log-keep',
+          timestamp: '2026-04-28T10:00:00.000Z',
+          action: 'LOGIN',
+          actorRole: 'super_admin',
+          summary: 'Signed in',
+          syncStatus: 'synced',
+        },
+      ],
+      settings: sanitizeSettingsForFirestore({
+        titleUrdu: 'T',
+        addressUrdu: 'A',
+        operatorName: 'O',
+        operatorPhone1: '1',
+        operatorPhoneLabel: 'L',
+        operatorPhone2: '2',
+        capacityLabel: '80T',
+        serviceBanner: '24h',
+        sloganUrdu: 'S',
+        guaranteeUrdu: 'G',
+        defaultFee: 400,
+        licenseActive: true,
+        licenseHolder: 'Grafino',
+        pins: { operator: '1234', admin: '7676', super_admin: '8585' },
+        updatedAt: '2026-04-28T10:00:00.000Z',
+      }),
+      deletedPendingIds: ['p-del'],
+      deletedTicketIds: ['t-del'],
+      deletedAuditLogIds: ['log-del'],
+    },
+    {
+      tickets: [makeTicket({ id: 't-del', serialNo: 1 }), makeTicket({ id: 't-keep', serialNo: 2 })],
+      pendingVehicles: [
+        {
+          id: 'p-del',
+          serialNo: 3,
+          vehicleNumber: 'FDL-1',
+          customerName: 'Party',
+          productName: 'Wheat',
+          firstWeight: 20000,
+          fee: 400,
+          dateStr: '04/28/2026',
+          timeStr: '10:00',
+          isoDate: '2026-04-28',
+          createdAt: '2026-04-28T10:00:00.000Z',
+          createdByRole: 'operator',
+          syncStatus: 'synced',
+        },
+      ],
+      auditLogs: [
+        {
+          id: 'log-del',
+          timestamp: '2026-04-28T09:00:00.000Z',
+          action: 'LOGIN',
+          actorRole: 'operator',
+          summary: 'Deleted log',
+          syncStatus: 'synced',
+        },
+      ],
+    }
+  );
+
+  assert.deepEqual(
+    merged.tickets.map((t) => t.id),
+    ['t-keep']
+  );
+  assert.equal(merged.pendingVehicles.length, 0);
+  assert.deepEqual(
+    merged.auditLogs.map((l) => l.id),
+    ['log-keep']
+  );
+});
+
 
 

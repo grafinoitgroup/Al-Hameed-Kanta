@@ -7,6 +7,7 @@ import {
   Plus,
   Printer,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -37,6 +38,7 @@ interface OwnerDashboardProps {
   settings: StationSettings;
   printers: PrinterInfo[];
   onSaveTicket: (ticket: TicketRecord, isNew: boolean) => void;
+  onDeleteTicket?: (ticket: TicketRecord) => Promise<void> | void;
   onReprint: (ticket: TicketRecord) => void;
   onSavePdf: (ticket: TicketRecord) => void;
   onChangePrinterSettings: (patch: { printerName?: string; paperSize?: PaperSizeOption }) => void;
@@ -67,6 +69,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   settings,
   printers,
   onSaveTicket,
+  onDeleteTicket,
   onReprint,
   onSavePdf,
   onChangePrinterSettings,
@@ -77,6 +80,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [dateTo, setDateTo] = useState('');
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorError, setEditorError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<TicketRecord | null>(null);
+  const [isDeletingTicket, setIsDeletingTicket] = useState(false);
 
   if (!settings.licenseActive && role !== 'super_admin') {
     return (
@@ -462,6 +467,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         >
                           <Printer className="w-3.5 h-3.5" />
                         </button>
+                        {role === 'super_admin' && onDeleteTicket && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(t)}
+                            aria-label={`Delete ledger ticket ${t.serialNo}`}
+                            className="p-1.5 border border-red-200 rounded hover:bg-red-50 text-red-700"
+                            title="Delete Entry (Super Admin)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -644,6 +660,54 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Delete Confirmation Modal */}
+      {deleteTarget && onDeleteTicket && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Delete Ticket #${deleteTarget.serialNo}`}
+          className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-slate-900">
+              Delete Slip #{deleteTarget.serialNo}?
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This will permanently remove vehicle{' '}
+              <span className="font-semibold text-slate-900">{deleteTarget.vehicleNumber}</span>{' '}
+              ({deleteTarget.customerName} · Net {deleteTarget.netWeight.toLocaleString()} Kg) from
+              the local ledger and queue deletion in Cloud Firestore.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingTicket}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingTicket}
+                onClick={async () => {
+                  setIsDeletingTicket(true);
+                  try {
+                    await onDeleteTicket(deleteTarget);
+                    setDeleteTarget(null);
+                  } finally {
+                    setIsDeletingTicket(false);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg"
+              >
+                {isDeletingTicket ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
           </div>
         </div>
       )}

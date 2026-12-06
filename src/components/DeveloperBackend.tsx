@@ -1,10 +1,13 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Database,
   Download,
   RefreshCw,
+  Search,
   ShieldAlert,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
@@ -14,6 +17,7 @@ import type {
   TicketRecord,
 } from '../types/kanta';
 import {
+  filterTickets,
   formatIsoDate,
   ticketsToCsv,
   validateBackupJson,
@@ -21,6 +25,8 @@ import {
 
 import { firebaseConfig } from '../firebaseConfig';
 import type { CloudSyncStatus } from '../services/syncService';
+
+export type BulkDeleteScope = 'tickets' | 'pending' | 'audit_logs' | 'all';
 
 interface DeveloperBackendProps {
   settings: StationSettings;
@@ -30,6 +36,7 @@ interface DeveloperBackendProps {
   isOnline: boolean;
   isSyncing: boolean;
   pendingSyncCount: number;
+  pendingDeleteCount: number;
   lastSyncedAt: string | null;
   cloudStatus: CloudSyncStatus;
   cloudError: string | null;
@@ -42,6 +49,9 @@ interface DeveloperBackendProps {
     auditLogs?: AuditLogEntry[];
     settings?: StationSettings;
   }) => void;
+  onDeleteTicket: (ticket: TicketRecord) => Promise<void> | void;
+  onDeletePending: (pending: PendingVehicle) => Promise<void> | void;
+  onBulkDeleteData: (scope: BulkDeleteScope) => Promise<void> | void;
 }
 
 export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
@@ -52,6 +62,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   isOnline,
   isSyncing,
   pendingSyncCount,
+  pendingDeleteCount,
   lastSyncedAt,
   cloudStatus,
   cloudError,
@@ -60,10 +71,19 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   onForceSync,
   onPullFromCloud,
   onRestoreBackup,
+  onDeleteTicket,
+  onDeletePending,
+  onBulkDeleteData,
 }) => {
   const [form, setForm] = useState<StationSettings>(settings);
   const [feedback, setFeedback] = useState('');
   const [restoreError, setRestoreError] = useState('');
+  const [dataViewTab, setDataViewTab] = useState<'tickets' | 'pending'>('tickets');
+  const [dataSearch, setDataSearch] = useState('');
+  const [confirmRowId, setConfirmRowId] = useState<string | null>(null);
+  const [confirmBulkScope, setConfirmBulkScope] = useState<BulkDeleteScope | null>(null);
+  const [deleteFeedback, setDeleteFeedback] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleSaveSettings = (e: React.FormEvent) => {
@@ -129,6 +149,73 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const filteredTickets = filterTickets(
+    [...tickets].sort((a, b) => b.serialNo - a.serialNo),
+    dataSearch
+  );
+
+  const qLower = dataSearch.trim().toLowerCase();
+  const filteredPending = [...pendingVehicles]
+    .sort((a, b) => b.serialNo - a.serialNo)
+    .filter((p) => {
+      if (!qLower) return true;
+      return (
+        p.vehicleNumber.toLowerCase().includes(qLower) ||
+        p.customerName.toLowerCase().includes(qLower) ||
+        p.productName.toLowerCase().includes(qLower) ||
+        String(p.serialNo).includes(qLower)
+      );
+    });
+
+  const handleConfirmSingleDelete = async (
+    item: TicketRecord | PendingVehicle,
+    type: 'ticket' | 'pending'
+  ) => {
+    setIsDeleting(true);
+    setDeleteFeedback('');
+    try {
+      if (type === 'ticket') {
+        await onDeleteTicket(item as TicketRecord);
+        setDeleteFeedback(`Deleted slip #${item.serialNo} (${item.vehicleNumber}).`);
+      } else {
+        await onDeletePending(item as PendingVehicle);
+        setDeleteFeedback(`Deleted pending vehicle #${item.serialNo} (${item.vehicleNumber}).`);
+      }
+      setConfirmRowId(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (!confirmBulkScope) return;
+    const scope = confirmBulkScope;
+    setIsDeleting(true);
+    setDeleteFeedback('');
+    try {
+      await onBulkDeleteData(scope);
+      const label =
+        scope === 'tickets'
+          ? 'All completed tickets deleted.'
+          : scope === 'pending'
+          ? 'All pending vehicles deleted.'
+          : scope === 'audit_logs'
+          ? 'All audit logs cleared.'
+          : 'All tickets, pending vehicles, and audit logs wiped.';
+      setDeleteFeedback(label);
+      setConfirmBulkScope(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const bulkScopeLabel: Record<BulkDeleteScope, string> = {
+    tickets: `all ${tickets.length} completed tickets`,
+    pending: `all ${pendingVehicles.length} pending vehicles`,
+    audit_logs: `all ${auditLogs.length} audit log entries`,
+    all: `ALL data (${tickets.length} tickets, ${pendingVehicles.length} pending, ${auditLogs.length} audit logs)`,
   };
 
   return (
@@ -494,6 +581,316 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
             </button>
           </div>
         </form>
+      </section>
+
+      {/* Super Admin Data Management & Deletion */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Data Management &amp; Deletion (Super Admin)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Delete individual slips/pending vehicles or bulk-clear records from local storage and Firebase Firestore.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+            <span className="px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-md text-slate-800">
+              Tickets: {tickets.length}
+            </span>
+            <span className="px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-md text-slate-800">
+              Pending: {pendingVehicles.length}
+            </span>
+            <span className="px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-md text-slate-800">
+              Logs: {auditLogs.length}
+            </span>
+            {pendingDeleteCount > 0 && (
+              <span className="px-2.5 py-1 bg-amber-50 border border-amber-200 rounded-md text-amber-800">
+                Cloud Delete Queue: {pendingDeleteCount}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Bulk Delete Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={tickets.length === 0 || isDeleting}
+              onClick={() => setConfirmBulkScope('tickets')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete All Tickets</span>
+            </button>
+            <button
+              type="button"
+              disabled={pendingVehicles.length === 0 || isDeleting}
+              onClick={() => setConfirmBulkScope('pending')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete All Pending</span>
+            </button>
+            <button
+              type="button"
+              disabled={auditLogs.length === 0 || isDeleting}
+              onClick={() => setConfirmBulkScope('audit_logs')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Audit Logs</span>
+            </button>
+            <button
+              type="button"
+              disabled={(tickets.length === 0 && pendingVehicles.length === 0 && auditLogs.length === 0) || isDeleting}
+              onClick={() => setConfirmBulkScope('all')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Wipe All Data</span>
+            </button>
+          </div>
+
+          {deleteFeedback && (
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{deleteFeedback}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Two-Step Bulk Confirmation Bar */}
+        {confirmBulkScope && (
+          <div
+            role="alertdialog"
+            aria-label="Confirm bulk deletion"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-50 border border-red-300 rounded-lg p-3.5 text-xs text-red-900"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Confirm permanent deletion:</span> This will delete{' '}
+                <span className="font-semibold">{bulkScopeLabel[confirmBulkScope]}</span> from this terminal and queue removal from Cloud Firestore.
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setConfirmBulkScope(null)}
+                className="px-3 py-1.5 font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  handleConfirmBulkDelete().catch(() => undefined);
+                }}
+                className="px-3 py-1.5 font-semibold bg-red-700 hover:bg-red-800 text-white rounded-md"
+              >
+                {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Filter & Tab Toggle for Individual Record Deletion */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+            <button
+              type="button"
+              onClick={() => {
+                setDataViewTab('tickets');
+                setConfirmRowId(null);
+              }}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md ${
+                dataViewTab === 'tickets'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Completed Tickets ({tickets.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDataViewTab('pending');
+                setConfirmRowId(null);
+              }}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md ${
+                dataViewTab === 'pending'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Pending Vehicles ({pendingVehicles.length})
+            </button>
+          </div>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <label htmlFor="super-admin-data-search" className="sr-only">
+              Search records to delete
+            </label>
+            <input
+              id="super-admin-data-search"
+              type="search"
+              value={dataSearch}
+              onChange={(e) => setDataSearch(e.target.value)}
+              placeholder="Search S.No, Vehicle, Customer..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+            />
+          </div>
+        </div>
+
+        {/* Individual Record Delete Table */}
+        <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[300px]">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+              <tr>
+                <th className="py-2 px-3">S.No</th>
+                <th className="py-2 px-3">Date / Time</th>
+                <th className="py-2 px-3">Vehicle</th>
+                <th className="py-2 px-3">Customer / Product</th>
+                <th className="py-2 px-3 text-right">
+                  {dataViewTab === 'tickets' ? 'Net (Kg)' : '1st Wt (Kg)'}
+                </th>
+                <th className="py-2 px-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {dataViewTab === 'tickets' ? (
+                filteredTickets.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-slate-500">
+                      No completed tickets found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTickets.map((t) => (
+                    <tr key={t.id} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                        #{t.serialNo}
+                      </td>
+                      <td className="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {t.dateStr} {t.timeStr}
+                      </td>
+                      <td className="py-2 px-3 font-semibold text-slate-900 whitespace-nowrap">
+                        {t.vehicleNumber}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700">
+                        {t.customerName} · {t.productName}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                        {t.netWeight.toLocaleString()}
+                      </td>
+                      <td className="py-2 px-3 text-right whitespace-nowrap">
+                        {confirmRowId === t.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              aria-label={`Confirm delete ticket ${t.serialNo}`}
+                              onClick={() => {
+                                handleConfirmSingleDelete(t, 'ticket').catch(() => undefined);
+                              }}
+                              className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white font-semibold rounded text-[11px]"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={() => setConfirmRowId(null)}
+                              className="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Delete ticket ${t.serialNo}`}
+                            onClick={() => setConfirmRowId(t.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 border border-red-200 text-red-700 hover:bg-red-50 rounded text-[11px] font-semibold"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )
+              ) : filteredPending.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-500">
+                    No pending vehicles found.
+                  </td>
+                </tr>
+              ) : (
+                filteredPending.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                      #{p.serialNo}
+                    </td>
+                    <td className="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      {p.dateStr} {p.timeStr}
+                    </td>
+                    <td className="py-2 px-3 font-semibold text-slate-900 whitespace-nowrap">
+                      {p.vehicleNumber}
+                    </td>
+                    <td className="py-2 px-3 text-slate-700">
+                      {p.customerName} · {p.productName}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                      {p.firstWeight.toLocaleString()}
+                    </td>
+                    <td className="py-2 px-3 text-right whitespace-nowrap">
+                      {confirmRowId === p.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            aria-label={`Confirm delete pending ${p.serialNo}`}
+                            onClick={() => {
+                              handleConfirmSingleDelete(p, 'pending').catch(() => undefined);
+                            }}
+                            className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white font-semibold rounded text-[11px]"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmRowId(null)}
+                            className="px-2 py-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded text-[11px]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Delete pending ${p.serialNo}`}
+                          onClick={() => setConfirmRowId(p.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 border border-red-200 text-red-700 hover:bg-red-50 rounded text-[11px] font-semibold"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {/* Immutable System Audit Logs */}

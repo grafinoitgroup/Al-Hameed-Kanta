@@ -29,7 +29,9 @@ export interface SyncPayload {
   pendingVehicles: PendingVehicle[];
   auditLogs: AuditLogEntry[];
   settings: StationSettings;
+  deletedTicketIds?: string[];
   deletedPendingIds?: string[];
+  deletedAuditLogIds?: string[];
   force?: boolean;
   replaceAll?: boolean;
 }
@@ -140,9 +142,21 @@ export async function pushPendingToServer(payload: SyncPayload): Promise<SyncRes
       ops.push((batch) => batch.set(ref, clean));
     }
 
+    for (const deletedTicketId of payload.deletedTicketIds ?? []) {
+      const cleanId = sanitizeFirestoreId(deletedTicketId);
+      const ref = doc(db, 'tickets', cleanId);
+      ops.push((batch) => batch.delete(ref));
+    }
+
     for (const deletedId of payload.deletedPendingIds ?? []) {
       const cleanId = sanitizeFirestoreId(deletedId);
       const ref = doc(db, 'pending_vehicles', cleanId);
+      ops.push((batch) => batch.delete(ref));
+    }
+
+    for (const deletedLogId of payload.deletedAuditLogIds ?? []) {
+      const cleanId = sanitizeFirestoreId(deletedLogId);
+      const ref = doc(db, 'audit_logs', cleanId);
       ops.push((batch) => batch.delete(ref));
     }
 
@@ -258,6 +272,8 @@ export function mergeCloudState(
     auditLogs: AuditLogEntry[];
     settings: StationSettings;
     deletedPendingIds: string[];
+    deletedTicketIds?: string[];
+    deletedAuditLogIds?: string[];
   },
   remote: {
     tickets?: TicketRecord[];
@@ -271,13 +287,18 @@ export function mergeCloudState(
   auditLogs: AuditLogEntry[];
   settings: StationSettings;
 } {
-  const deletedSet = new Set(local.deletedPendingIds);
+  const deletedPendingSet = new Set(local.deletedPendingIds);
+  const deletedTicketSet = new Set(local.deletedTicketIds ?? []);
+  const deletedLogSet = new Set(local.deletedAuditLogIds ?? []);
 
   const ticketMap = new Map<string, TicketRecord>();
   for (const rt of remote.tickets ?? []) {
-    ticketMap.set(rt.id, { ...rt, syncStatus: 'synced' });
+    if (!deletedTicketSet.has(rt.id)) {
+      ticketMap.set(rt.id, { ...rt, syncStatus: 'synced' });
+    }
   }
   for (const lt of local.tickets) {
+    if (deletedTicketSet.has(lt.id)) continue;
     const existing = ticketMap.get(lt.id);
     if (!existing || lt.syncStatus === 'pending' || lt.updatedAt > existing.updatedAt) {
       ticketMap.set(lt.id, lt);
@@ -287,20 +308,25 @@ export function mergeCloudState(
 
   const pendingMap = new Map<string, PendingVehicle>();
   for (const rp of remote.pendingVehicles ?? []) {
-    if (!deletedSet.has(rp.id)) {
+    if (!deletedPendingSet.has(rp.id)) {
       pendingMap.set(rp.id, { ...rp, syncStatus: 'synced' });
     }
   }
   for (const lp of local.pendingVehicles) {
-    pendingMap.set(lp.id, lp);
+    if (!deletedPendingSet.has(lp.id)) {
+      pendingMap.set(lp.id, lp);
+    }
   }
   const mergedPending = Array.from(pendingMap.values()).sort((a, b) => b.serialNo - a.serialNo);
 
   const logMap = new Map<string, AuditLogEntry>();
   for (const rl of remote.auditLogs ?? []) {
-    logMap.set(rl.id, { ...rl, syncStatus: 'synced' });
+    if (!deletedLogSet.has(rl.id)) {
+      logMap.set(rl.id, { ...rl, syncStatus: 'synced' });
+    }
   }
   for (const ll of local.auditLogs) {
+    if (deletedLogSet.has(ll.id)) continue;
     if (!logMap.has(ll.id) || ll.syncStatus === 'pending') {
       logMap.set(ll.id, ll);
     }

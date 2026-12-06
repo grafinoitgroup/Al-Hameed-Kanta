@@ -156,7 +156,7 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().serialNo == existing().serialNo
         && incoming().createdAt == existing().createdAt;
-      allow delete: if false;
+      allow delete: if isValidId(ticketId);
     }
 
     // Pending vehicles awaiting 2nd weight
@@ -167,11 +167,12 @@ service cloud.firestore {
       allow delete: if isValidId(pendingId);
     }
 
-    // Append-only system audit logs (immutable after creation)
+    // System audit logs (immutable updates; deletable by Super Admin reset)
     match /audit_logs/{logId} {
       allow get, list: if true;
       allow create: if isValidId(logId) && isValidAuditLog(incoming()) && incoming().id == logId;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(logId);
     }
 
     // Station configuration & license settings
