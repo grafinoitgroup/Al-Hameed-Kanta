@@ -8,6 +8,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm install --legacy-peer-deps && npm install -D electron electron-builder --legacy-peer-deps
-      - run: npx vite build && npx electron-builder --win --x64 --config.directories.output=dist-electron --config.files="dist/**/*" --config.files="electron/**/*"
+      - run: npx vite build && npx electron-builder --win --x64 --publish never --config.directories.output=dist-electron --config.files="dist/**/*" --config.files="electron/**/*"
       - uses: actions/upload-artifact@v4
         with: { name: Al-Hameed-Kanta-EXE, path: dist-electron/*.exe }
