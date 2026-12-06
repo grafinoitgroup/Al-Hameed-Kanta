@@ -35,7 +35,11 @@ interface WeighingTerminalProps {
   pendingVehicles: PendingVehicle[];
   onSavePending: (pending: PendingVehicle) => void;
   onCompleteTicket: (ticket: TicketRecord, pendingIdToRemove?: string) => void;
-  onPrintSlip: (slip: ReceiptSlipData, completedTicketId?: string) => void;
+  onPrintSlip: (
+    slip: ReceiptSlipData,
+    completedTicketId?: string,
+    executePrint?: () => Promise<void> | void
+  ) => void;
   onSavePdf: (slip: ReceiptSlipData, completedTicketId?: string) => void;
 }
 
@@ -59,6 +63,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [productName, setProductName] = useState('');
   const [firstWeight, setFirstWeight] = useState<string>('');
+  const [firstWeightTime, setFirstWeightTime] = useState<string>('');
   const [secondWeight, setSecondWeight] = useState<string>('');
   const [fee, setFee] = useState<string>(String(settings.defaultFee));
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
@@ -184,6 +189,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const feeAmount = Number.parseFloat(fee) || 0;
 
   const now = new Date();
+  const currentTimeStr = formatTicketTime(now);
   const previewSlipData: ReceiptSlipData = {
     serialNo: activeSerialNo,
     vehicleNumber: vehicleNumber.trim().toUpperCase() || 'AHK1234',
@@ -193,7 +199,17 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     secondWeight: w2,
     fee: feeAmount,
     dateStr: formatTicketDate(now),
-    timeStr: formatTicketTime(now),
+    timeStr: currentTimeStr,
+    firstWeightTime: firstWeightTime || currentTimeStr,
+    secondWeightTime: currentTimeStr,
+  };
+
+  const executeSlipPrint = async () => {
+    if (window.electronAPI?.silentPrint) {
+      await window.electronAPI.silentPrint();
+    } else {
+      window.print();
+    }
   };
 
   const handleClearForm = () => {
@@ -201,6 +217,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     setCustomerName('');
     setProductName('');
     setFirstWeight('');
+    setFirstWeightTime('');
     setSecondWeight('');
     setFee(String(settings.defaultFee));
     setActivePendingId(null);
@@ -216,6 +233,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     setCustomerName(pending.customerName);
     setProductName(pending.productName);
     setFirstWeight(String(pending.firstWeight));
+    setFirstWeightTime(pending.firstWeightTime || pending.timeStr);
     setSecondWeight('');
     setFee(String(pending.fee));
     setFormError('');
@@ -235,6 +253,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     }
 
     const stamp = new Date();
+    const recordedTime = firstWeightTime || formatTicketTime(stamp);
     const pendingItem: PendingVehicle = {
       id: activePendingId ?? `pending-${Date.now()}`,
       serialNo: activeSerialNo,
@@ -245,6 +264,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       fee: Math.round(feeAmount || settings.defaultFee),
       dateStr: formatTicketDate(stamp),
       timeStr: formatTicketTime(stamp),
+      firstWeightTime: recordedTime,
       isoDate: formatIsoDate(stamp),
       createdAt: stamp.toISOString(),
       createdByRole: role,
@@ -271,6 +291,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     }
 
     const stamp = new Date();
+    const secondTime = formatTicketTime(stamp);
+    const firstTime = firstWeightTime || secondTime;
     const computedNet = calculateNetWeight(w1, w2);
     const ticket: TicketRecord = {
       id: `ticket-${Date.now()}`,
@@ -285,7 +307,9 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       maunds37324: calculateMaunds37324(computedNet),
       fee: Math.round(feeAmount || settings.defaultFee),
       dateStr: formatTicketDate(stamp),
-      timeStr: formatTicketTime(stamp),
+      timeStr: secondTime,
+      firstWeightTime: firstTime,
+      secondWeightTime: secondTime,
       isoDate: formatIsoDate(stamp),
       createdAt: stamp.toISOString(),
       updatedAt: stamp.toISOString(),
@@ -305,12 +329,14 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       fee: ticket.fee,
       dateStr: ticket.dateStr,
       timeStr: ticket.timeStr,
+      firstWeightTime: ticket.firstWeightTime,
+      secondWeightTime: ticket.secondWeightTime,
     };
 
     if (outputMode === 'pdf') {
       onSavePdf(slipPayload, ticket.id);
     } else {
-      onPrintSlip(slipPayload, ticket.id);
+      onPrintSlip(slipPayload, ticket.id, executeSlipPrint);
     }
 
     handleClearForm();
@@ -521,13 +547,22 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     type="number"
                     min={0}
                     value={firstWeight}
-                    onChange={(e) => setFirstWeight(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFirstWeight(val);
+                      if (val && !firstWeightTime) {
+                        setFirstWeightTime(formatTicketTime(new Date()));
+                      }
+                    }}
                     placeholder="0"
                     className="w-full px-3 py-2 text-sm font-mono font-semibold border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                   <button
                     type="button"
-                    onClick={() => setFirstWeight(String(liveWeight))}
+                    onClick={() => {
+                      setFirstWeight(String(liveWeight));
+                      setFirstWeightTime(formatTicketTime(new Date()));
+                    }}
                     aria-label="Capture 1st Weight"
                     title="Capture live scale weight into 1st Weight"
                     className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
@@ -700,7 +735,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onPrintSlip(previewSlipData)}
+                onClick={() => onPrintSlip(previewSlipData, undefined, executeSlipPrint)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" />

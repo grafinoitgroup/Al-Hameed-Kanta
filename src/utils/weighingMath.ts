@@ -139,6 +139,8 @@ export function ticketsToCsv(tickets: TicketRecord[]): string {
     'S.No',
     'Date',
     'Time',
+    '1st Weight Time',
+    '2nd Weight Time',
     'Vehicle Number',
     'Customer',
     'Product',
@@ -156,6 +158,8 @@ export function ticketsToCsv(tickets: TicketRecord[]): string {
       t.serialNo,
       t.dateStr,
       t.timeStr,
+      t.firstWeightTime || t.timeStr,
+      t.secondWeightTime || t.timeStr,
       t.vehicleNumber,
       t.customerName,
       t.productName,
@@ -256,6 +260,8 @@ export function sanitizeTicketForFirestore(t: TicketRecord): TicketRecord {
   const netWeight = calculateNetWeight(firstWeight, secondWeight);
   const nowIso = new Date().toISOString();
 
+  const resolvedTime = clampString(t.timeStr, 20, formatTicketTime(new Date()));
+
   return {
     id: sanitizeFirestoreId(t.id),
     serialNo: Math.round(clampNumber(t.serialNo, 1, 10000000, 1)),
@@ -269,7 +275,9 @@ export function sanitizeTicketForFirestore(t: TicketRecord): TicketRecord {
     maunds37324: calculateMaunds37324(netWeight).slice(0, 24),
     fee: Math.round(clampNumber(t.fee, 0, 100000, 0)),
     dateStr: clampString(t.dateStr, 20, formatTicketDate(new Date())),
-    timeStr: clampString(t.timeStr, 20, formatTicketTime(new Date())),
+    timeStr: resolvedTime,
+    firstWeightTime: clampString(t.firstWeightTime || resolvedTime, 20, resolvedTime),
+    secondWeightTime: clampString(t.secondWeightTime || resolvedTime, 20, resolvedTime),
     isoDate: clampString(t.isoDate, 16, formatIsoDate(new Date())),
     createdAt: clampString(t.createdAt, 40, nowIso),
     updatedAt: clampString(t.updatedAt, 40, nowIso),
@@ -283,6 +291,7 @@ export function sanitizePendingForFirestore(
   p: import('../types/kanta').PendingVehicle
 ): import('../types/kanta').PendingVehicle {
   const nowIso = new Date().toISOString();
+  const resolvedTime = clampString(p.timeStr, 20, formatTicketTime(new Date()));
   return {
     id: sanitizeFirestoreId(p.id),
     serialNo: Math.round(clampNumber(p.serialNo, 1, 10000000, 1)),
@@ -292,7 +301,8 @@ export function sanitizePendingForFirestore(
     firstWeight: Math.round(clampNumber(p.firstWeight, 0, 200000, 0)),
     fee: Math.round(clampNumber(p.fee, 0, 100000, 0)),
     dateStr: clampString(p.dateStr, 20, formatTicketDate(new Date())),
-    timeStr: clampString(p.timeStr, 20, formatTicketTime(new Date())),
+    timeStr: resolvedTime,
+    firstWeightTime: clampString(p.firstWeightTime || resolvedTime, 20, resolvedTime),
     isoDate: clampString(p.isoDate, 16, formatIsoDate(new Date())),
     createdAt: clampString(p.createdAt, 40, nowIso),
     createdByRole: p.createdByRole === 'admin' || p.createdByRole === 'super_admin' ? p.createdByRole : 'operator',
@@ -343,4 +353,41 @@ export function sanitizeSettingsForFirestore(s: StationSettings): StationSetting
     updatedAt: clampString(s.updatedAt, 40, new Date().toISOString()),
   };
 }
+
+export interface DailyClosingSummary {
+  isoDate: string;
+  totalVehicles: number;
+  totalNetKg: number;
+  maunds40: string;
+  maunds37324: string;
+  totalCash: number;
+  tickets: TicketRecord[];
+}
+
+export function computeDailyClosingSummary(
+  tickets: TicketRecord[],
+  isoDate: string = formatIsoDate(new Date())
+): DailyClosingSummary {
+  const todaysTickets = tickets
+    .filter((t) => t.isoDate === isoDate)
+    .sort((a, b) => a.serialNo - b.serialNo);
+
+  let totalNetKg = 0;
+  let totalCash = 0;
+  for (const t of todaysTickets) {
+    totalNetKg += Number.isFinite(t.netWeight) ? t.netWeight : 0;
+    totalCash += Number.isFinite(t.fee) ? t.fee : 0;
+  }
+
+  return {
+    isoDate,
+    totalVehicles: todaysTickets.length,
+    totalNetKg,
+    maunds40: calculateMaunds40(totalNetKg),
+    maunds37324: calculateMaunds37324(totalNetKg),
+    totalCash,
+    tickets: todaysTickets,
+  };
+}
+
 

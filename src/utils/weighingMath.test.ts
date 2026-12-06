@@ -12,6 +12,7 @@ import {
   formatTicketDate,
   formatTicketTime,
   buildReceiptPdfFilename,
+  computeDailyClosingSummary,
   resolveRoleByPin,
   sanitizeAuditLogForFirestore,
   sanitizeTicketForFirestore,
@@ -36,6 +37,8 @@ function makeTicket(overrides: Partial<TicketRecord> = {}): TicketRecord {
     fee: overrides.fee ?? 400,
     dateStr: overrides.dateStr ?? '04/28/2026',
     timeStr: overrides.timeStr ?? '19:45',
+    firstWeightTime: overrides.firstWeightTime,
+    secondWeightTime: overrides.secondWeightTime,
     isoDate: overrides.isoDate ?? '2026-04-28',
     createdAt: overrides.createdAt ?? '2026-04-28T14:45:00.000Z',
     updatedAt: overrides.updatedAt ?? '2026-04-28T14:45:00.000Z',
@@ -160,4 +163,47 @@ test('Firestore sanitizers enforce exact schema keys, bounds, and omit undefined
   assert.equal('targetId' in logNoTarget, false);
   assert.equal(logNoTarget.syncStatus, 'synced');
 });
+
+test('computeDailyClosingSummary totals today vehicles, net weight, maunds, and cash', () => {
+  const tickets = [
+    makeTicket({
+      id: 't-today-1',
+      serialNo: 10,
+      isoDate: '2026-04-28',
+      firstWeight: 20000,
+      secondWeight: 10000,
+      fee: 400,
+      firstWeightTime: '09:15',
+      secondWeightTime: '11:30',
+    }),
+    makeTicket({
+      id: 't-today-2',
+      serialNo: 11,
+      isoDate: '2026-04-28',
+      firstWeight: 32000,
+      secondWeight: 12000,
+      fee: 500,
+    }),
+    makeTicket({
+      id: 't-old',
+      serialNo: 9,
+      isoDate: '2026-04-27',
+      firstWeight: 15000,
+      secondWeight: 5000,
+      fee: 400,
+    }),
+  ];
+
+  const summary = computeDailyClosingSummary(tickets, '2026-04-28');
+  assert.equal(summary.totalVehicles, 2);
+  assert.equal(summary.totalNetKg, 30000);
+  assert.equal(summary.maunds40, '750.00');
+  assert.equal(summary.maunds37324, '803.77');
+  assert.equal(summary.totalCash, 900);
+
+  const sanitized = sanitizeTicketForFirestore(tickets[0]);
+  assert.equal(sanitized.firstWeightTime, '09:15');
+  assert.equal(sanitized.secondWeightTime, '11:30');
+});
+
 

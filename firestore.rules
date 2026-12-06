@@ -38,7 +38,8 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
         'firstWeight', 'secondWeight', 'netWeight', 'maunds40', 'maunds37324',
-        'fee', 'dateStr', 'timeStr', 'isoDate', 'createdAt', 'updatedAt',
+        'fee', 'dateStr', 'timeStr', 'firstWeightTime', 'secondWeightTime',
+        'isoDate', 'createdAt', 'updatedAt',
         'createdByRole', 'syncStatus', 'reprintCount'
       ])
       && isValidId(data.id)
@@ -54,6 +55,8 @@ service cloud.firestore {
       && data.fee is number && data.fee >= 0 && data.fee <= 100000
       && data.dateStr is string && data.dateStr.size() <= 20
       && data.timeStr is string && data.timeStr.size() <= 20
+      && (!('firstWeightTime' in data) || (data.firstWeightTime is string && data.firstWeightTime.size() <= 20))
+      && (!('secondWeightTime' in data) || (data.secondWeightTime is string && data.secondWeightTime.size() <= 20))
       && data.isoDate is string && data.isoDate.size() <= 16
       && data.createdAt is string && data.createdAt.size() <= 40
       && data.updatedAt is string && data.updatedAt.size() <= 40
@@ -70,8 +73,8 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
-        'firstWeight', 'fee', 'dateStr', 'timeStr', 'isoDate', 'createdAt',
-        'createdByRole', 'syncStatus'
+        'firstWeight', 'fee', 'dateStr', 'timeStr', 'firstWeightTime',
+        'isoDate', 'createdAt', 'createdByRole', 'syncStatus'
       ])
       && isValidId(data.id)
       && data.serialNo is number && data.serialNo >= 1 && data.serialNo <= 10000000
@@ -82,6 +85,7 @@ service cloud.firestore {
       && data.fee is number && data.fee >= 0 && data.fee <= 100000
       && data.dateStr is string && data.dateStr.size() <= 20
       && data.timeStr is string && data.timeStr.size() <= 20
+      && (!('firstWeightTime' in data) || (data.firstWeightTime is string && data.firstWeightTime.size() <= 20))
       && data.isoDate is string && data.isoDate.size() <= 16
       && data.createdAt is string && data.createdAt.size() <= 40
       && isValidRole(data.createdByRole)

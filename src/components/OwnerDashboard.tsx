@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   Edit3,
@@ -13,6 +14,7 @@ import {
   calculateMaunds37324,
   calculateMaunds40,
   calculateNetWeight,
+  computeDailyClosingSummary,
   computeLedgerStats,
   filterTickets,
   formatIsoDate,
@@ -43,6 +45,8 @@ interface EditorState {
   fee: string;
   dateStr: string;
   timeStr: string;
+  firstWeightTime: string;
+  secondWeightTime: string;
   isoDate: string;
 }
 
@@ -77,9 +81,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const filtered = filterTickets(sorted, search, dateFrom, dateTo);
   const stats = computeLedgerStats(tickets);
   const filteredStats = computeLedgerStats(filtered);
+  const todayIso = formatIsoDate(new Date());
+  const todayClosing = computeDailyClosingSummary(tickets, todayIso);
 
   const openAddModal = () => {
     const now = new Date();
+    const nowTime = formatTicketTime(now);
     setEditorError('');
     setEditor({
       isNew: true,
@@ -91,7 +98,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       secondWeight: '',
       fee: String(settings.defaultFee),
       dateStr: formatTicketDate(now),
-      timeStr: formatTicketTime(now),
+      timeStr: nowTime,
+      firstWeightTime: nowTime,
+      secondWeightTime: nowTime,
       isoDate: formatIsoDate(now),
     });
   };
@@ -110,6 +119,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       fee: String(t.fee),
       dateStr: t.dateStr,
       timeStr: t.timeStr,
+      firstWeightTime: t.firstWeightTime || t.timeStr,
+      secondWeightTime: t.secondWeightTime || t.timeStr,
       isoDate: t.isoDate,
     });
   };
@@ -149,6 +160,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       fee: Math.round(feeVal),
       dateStr: editor.dateStr,
       timeStr: editor.timeStr,
+      firstWeightTime: editor.firstWeightTime.trim() || editor.timeStr,
+      secondWeightTime: editor.secondWeightTime.trim() || editor.timeStr,
       isoDate: editor.isoDate,
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
@@ -159,6 +172,32 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
     onSaveTicket(record, editor.isNew);
     setEditor(null);
+  };
+
+  const handlePrintDailyClosingReport = () => {
+    const prevTitle = document.title;
+    document.title = `AlHameed-Daily-Closing-${todayClosing.isoDate}`;
+    document.body.classList.add('printing-closing-report');
+
+    const cleanup = () => {
+      document.body.classList.remove('printing-closing-report');
+      document.title = prevTitle;
+    };
+
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        if (window.electronAPI?.silentPrint) {
+          Promise.resolve(window.electronAPI.silentPrint())
+            .catch(() => {
+              window.print();
+            })
+            .finally(cleanup);
+        } else {
+          window.print();
+          cleanup();
+        }
+      }, 60);
+    });
   };
 
   const handleExportCsv = () => {
@@ -273,7 +312,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handlePrintDailyClosingReport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800 whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Daily Closing Report</span>
+            </button>
             <button
               type="button"
               onClick={handleExportCsv}
@@ -334,10 +381,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <td className="py-2.5 px-3 text-slate-800">{t.customerName}</td>
                     <td className="py-2.5 px-3 text-slate-700">{t.productName}</td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
-                      {t.firstWeight.toLocaleString()}
+                      <div>{t.firstWeight.toLocaleString()}</div>
+                      <div className="text-[10px] font-normal text-slate-500">
+                        {t.firstWeightTime || t.timeStr}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
-                      {t.secondWeight.toLocaleString()}
+                      <div>{t.secondWeight.toLocaleString()}</div>
+                      <div className="text-[10px] font-normal text-slate-500">
+                        {t.secondWeightTime || t.timeStr}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-slate-900">
                       {t.netWeight.toLocaleString()}
@@ -504,6 +557,35 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="edit-w1-time" className="block text-xs font-semibold text-slate-700 mb-1">
+                    1st Weight Time
+                  </label>
+                  <input
+                    id="edit-w1-time"
+                    type="text"
+                    value={editor.firstWeightTime}
+                    onChange={(e) => setEditor({ ...editor, firstWeightTime: e.target.value })}
+                    placeholder="HH:mm"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-w2-time" className="block text-xs font-semibold text-slate-700 mb-1">
+                    2nd Weight Time
+                  </label>
+                  <input
+                    id="edit-w2-time"
+                    type="text"
+                    value={editor.secondWeightTime}
+                    onChange={(e) => setEditor({ ...editor, secondWeightTime: e.target.value })}
+                    placeholder="HH:mm"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
               <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs flex items-center justify-between tabular-nums">
                 <span className="text-slate-600">Calculated Net Weight:</span>
                 <span className="font-mono font-bold text-slate-900">
@@ -540,6 +622,105 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Print-Only Daily Closing Report Portal (portaled outside .no-print) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div id="daily-closing-report-portal" className="hidden bg-white text-black">
+            <div className="border-b-2 border-black pb-3 mb-4 flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-bold">Daily Closing Report</h2>
+                <p className="text-xs">
+                  Date: {formatTicketDate(new Date())} ({todayClosing.isoDate})
+                </p>
+              </div>
+              <div className="text-right">
+                <div className="font-urdu text-lg font-bold leading-[1.9]" dir="rtl">
+                  {settings.titleUrdu}
+                </div>
+                <div className="font-urdu text-xs leading-[1.8]" dir="rtl">
+                  {settings.addressUrdu}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-3 mb-4 border border-black p-3 text-xs tabular-nums">
+              <div>
+                <div className="text-[10px] uppercase font-semibold text-slate-600">Total Vehicles</div>
+                <div className="text-base font-bold font-mono">{todayClosing.totalVehicles}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase font-semibold text-slate-600">Net Weight (Kg)</div>
+                <div className="text-base font-bold font-mono">
+                  {todayClosing.totalNetKg.toLocaleString()} Kg
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase font-semibold text-slate-600">Maunds @40 Kg</div>
+                <div className="text-base font-bold font-mono">{todayClosing.maunds40}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase font-semibold text-slate-600">Maunds @37.324 Kg</div>
+                <div className="text-base font-bold font-mono">{todayClosing.maunds37324}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase font-semibold text-slate-600">Total Cash</div>
+                <div className="text-base font-bold font-mono">
+                  {todayClosing.totalCash.toLocaleString()} Rs
+                </div>
+              </div>
+            </div>
+
+            <table className="w-full border-collapse text-[11px] border border-black mb-4">
+              <thead>
+                <tr className="border-b border-black bg-slate-100">
+                  <th className="p-1.5 text-left border-r border-black">S.No</th>
+                  <th className="p-1.5 text-left border-r border-black">Vehicle</th>
+                  <th className="p-1.5 text-left border-r border-black">Customer / Product</th>
+                  <th className="p-1.5 text-right border-r border-black">1st Wt (Time)</th>
+                  <th className="p-1.5 text-right border-r border-black">2nd Wt (Time)</th>
+                  <th className="p-1.5 text-right border-r border-black">Net (Kg)</th>
+                  <th className="p-1.5 text-right">Fee (Rs)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {todayClosing.tickets.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-3 text-center">
+                      No completed vehicles recorded for today.
+                    </td>
+                  </tr>
+                ) : (
+                  todayClosing.tickets.map((t) => (
+                    <tr key={t.id} className="border-b border-black/40">
+                      <td className="p-1.5 font-mono border-r border-black">#{t.serialNo}</td>
+                      <td className="p-1.5 font-semibold border-r border-black">{t.vehicleNumber}</td>
+                      <td className="p-1.5 border-r border-black">
+                        {t.customerName} — {t.productName}
+                      </td>
+                      <td className="p-1.5 text-right font-mono border-r border-black">
+                        {t.firstWeight.toLocaleString()} ({t.firstWeightTime || t.timeStr})
+                      </td>
+                      <td className="p-1.5 text-right font-mono border-r border-black">
+                        {t.secondWeight.toLocaleString()} ({t.secondWeightTime || t.timeStr})
+                      </td>
+                      <td className="p-1.5 text-right font-mono font-bold border-r border-black">
+                        {t.netWeight.toLocaleString()}
+                      </td>
+                      <td className="p-1.5 text-right font-mono font-semibold">{t.fee}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+
+            <div className="flex items-center justify-between text-xs pt-2">
+              <span>Generated: {new Date().toLocaleString()}</span>
+              <span>Owner / Operator Signature: __________________</span>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

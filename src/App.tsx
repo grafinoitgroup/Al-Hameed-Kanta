@@ -39,7 +39,11 @@ import { WeighingTerminal } from './components/WeighingTerminal';
 import { RecentSlipsView } from './components/RecentSlipsView';
 import { OwnerDashboard } from './components/OwnerDashboard';
 import { DeveloperBackend } from './components/DeveloperBackend';
-import { ReceiptSlip, type ReceiptSlipData } from './components/ReceiptSlip';
+import {
+  printSlipDocument,
+  ReceiptSlip,
+  type ReceiptSlipData,
+} from './components/ReceiptSlip';
 import { buildReceiptPdfFilename } from './utils/weighingMath';
 import { exportReceiptElementToPdf } from './utils/pdfExport';
 
@@ -257,27 +261,26 @@ export default function App() {
   }, [hydrated, isOnline, runSync]);
 
   // Trigger print (Electron silentPrint if present, otherwise window.print)
-  const triggerPrint = useCallback((slip: ReceiptSlipData) => {
-    setActivePrintSlip(slip);
-    const prevTitle = document.title;
-    document.title = buildReceiptPdfFilename(slip.serialNo, slip.vehicleNumber).replace(/\.pdf$/i, '');
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
-        if (window.electronAPI?.silentPrint) {
-          Promise.resolve(window.electronAPI.silentPrint())
+  const triggerPrint = useCallback(
+    (slip: ReceiptSlipData, customPrintRunner?: () => Promise<void> | void) => {
+      setActivePrintSlip(slip);
+      const prevTitle = document.title;
+      document.title = buildReceiptPdfFilename(slip.serialNo, slip.vehicleNumber).replace(/\.pdf$/i, '');
+      window.requestAnimationFrame(() => {
+        window.setTimeout(() => {
+          const runner = customPrintRunner ?? printSlipDocument;
+          Promise.resolve(runner())
             .catch(() => {
               window.print();
             })
             .finally(() => {
               document.title = prevTitle;
             });
-        } else {
-          window.print();
-          document.title = prevTitle;
-        }
-      }, 60);
-    });
-  }, []);
+        }, 60);
+      });
+    },
+    []
+  );
 
   // Trigger 1-click Save as PDF (210mm x 95mm landscape PDF download)
   const triggerSavePdf = useCallback((slip: ReceiptSlipData) => {
@@ -414,6 +417,8 @@ export default function App() {
       fee: ticket.fee,
       dateStr: ticket.dateStr,
       timeStr: ticket.timeStr,
+      firstWeightTime: ticket.firstWeightTime ?? ticket.timeStr,
+      secondWeightTime: ticket.secondWeightTime ?? ticket.timeStr,
     });
   };
 
@@ -438,6 +443,8 @@ export default function App() {
       fee: ticket.fee,
       dateStr: ticket.dateStr,
       timeStr: ticket.timeStr,
+      firstWeightTime: ticket.firstWeightTime ?? ticket.timeStr,
+      secondWeightTime: ticket.secondWeightTime ?? ticket.timeStr,
     });
   };
 
@@ -695,7 +702,7 @@ export default function App() {
               pendingVehicles={pendingVehicles}
               onSavePending={handleSavePending}
               onCompleteTicket={handleCompleteTicket}
-              onPrintSlip={(slip) => triggerPrint(slip)}
+              onPrintSlip={(slip, _id, executePrint) => triggerPrint(slip, executePrint)}
               onSavePdf={(slip) => triggerSavePdf(slip)}
             />
           )}

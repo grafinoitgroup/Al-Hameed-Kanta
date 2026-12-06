@@ -12,6 +12,16 @@ export interface ReceiptSlipData {
   fee: number;
   dateStr: string;
   timeStr: string;
+  firstWeightTime?: string;
+  secondWeightTime?: string;
+}
+
+export async function printSlipDocument(): Promise<void> {
+  if (window.electronAPI?.silentPrint) {
+    await window.electronAPI.silentPrint();
+  } else {
+    window.print();
+  }
 }
 
 interface ReceiptSlipProps {
@@ -217,11 +227,17 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
 
         {/* Center-Right Weights Values Column */}
         <div className="border-r-[1.5px] border-black grid grid-rows-3 text-right">
-          <div className="border-b border-black/40 px-2 flex items-center justify-end font-receipt-sans text-[12.5px] font-bold tabular-nums">
-            {data.firstWeight}
+          <div className="border-b border-black/40 px-2 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
+            <span className="text-[9px] font-semibold text-black/70">
+              {data.firstWeightTime || data.timeStr}
+            </span>
+            <span>{data.firstWeight}</span>
           </div>
-          <div className="border-b border-black/40 px-2 flex items-center justify-end font-receipt-sans text-[12.5px] font-bold tabular-nums">
-            {data.secondWeight}
+          <div className="border-b border-black/40 px-2 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
+            <span className="text-[9px] font-semibold text-black/70">
+              {data.secondWeightTime || data.timeStr}
+            </span>
+            <span>{data.secondWeight}</span>
           </div>
           <div className="px-2 flex items-center justify-end font-receipt-sans text-[13px] font-bold tabular-nums">
             {netWeight}

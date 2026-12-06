@@ -34,6 +34,8 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
         fee: selectedTicket.fee,
         dateStr: selectedTicket.dateStr,
         timeStr: selectedTicket.timeStr,
+        firstWeightTime: selectedTicket.firstWeightTime ?? selectedTicket.timeStr,
+        secondWeightTime: selectedTicket.secondWeightTime ?? selectedTicket.timeStr,
       }
     : null;
 

@@ -107,23 +107,6 @@ async function commitInBatches(
 }
 
 export async function pushPendingToServer(payload: SyncPayload): Promise<SyncResponse> {
-  // Mirror to local Express backup silently (if available)
-  try {
-    await fetch('/api/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tickets: payload.tickets,
-        pendingVehicles: payload.pendingVehicles,
-        auditLogs: payload.auditLogs,
-        settings: payload.settings,
-        replaceAll: payload.replaceAll,
-      }),
-    });
-  } catch {
-    // Local Express API may be unreachable in static/offline environments
-  }
-
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
       ok: false,

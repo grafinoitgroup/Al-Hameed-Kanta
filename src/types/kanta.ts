@@ -25,6 +25,8 @@ export interface TicketRecord {
   fee: number;
   dateStr: string; // MM/DD/YYYY e.g. 04/28/2026
   timeStr: string; // HH:mm e.g. 19:45
+  firstWeightTime?: string; // HH:mm when 1st weight was recorded
+  secondWeightTime?: string; // HH:mm when 2nd weight was recorded
   isoDate: string; // YYYY-MM-DD for filtering
   createdAt: string;
   updatedAt: string;
@@ -43,6 +45,7 @@ export interface PendingVehicle {
   fee: number;
   dateStr: string;
   timeStr: string;
+  firstWeightTime?: string;
   isoDate: string;
   createdAt: string;
   createdByRole: UserRole;
