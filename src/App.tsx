@@ -19,7 +19,7 @@ import type {
 } from './types/kanta';
 import {
   DEFAULT_SETTINGS,
-  getNextSerialNumber,
+  generateTicketSerial,
   loadInitialKantaState,
   loadPrinterPrefs,
   loadSavedSession,
@@ -35,6 +35,7 @@ import {
   mergeCloudState,
   pullStateFromFirestore,
   pushPendingToServer,
+  subscribeToFirestoreUpdates,
   type CloudSyncStatus,
 } from './services/syncService';
 import { testFirestoreConnection } from './firebaseConfig';
@@ -107,11 +108,47 @@ export default function App() {
     }
   });
 
+  const [settingsPending, setSettingsPending] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('alhameed_settings_dirty_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [activePrintSlip, setActivePrintSlip] = useState<ReceiptSlipData | null>(null);
   const [activePdfSlip, setActivePdfSlip] = useState<ReceiptSlipData | null>(null);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const pdfCaptureRef = useRef<HTMLDivElement | null>(null);
   const initialCloudPulledRef = useRef(false);
+  const stateRef = useRef({
+    tickets,
+    pendingVehicles,
+    auditLogs,
+    settings,
+    deletedPendingIds,
+    deletedTicketIds,
+    deletedAuditLogIds,
+  });
+
+  useEffect(() => {
+    stateRef.current = {
+      tickets,
+      pendingVehicles,
+      auditLogs,
+      settings,
+      deletedPendingIds,
+      deletedTicketIds,
+      deletedAuditLogIds,
+    };
+  }, [
+    tickets,
+    pendingVehicles,
+    auditLogs,
+    settings,
+    deletedPendingIds,
+    deletedTicketIds,
+    deletedAuditLogIds,
+  ]);
 
   const refreshPrinters = useCallback(() => {
     if (window.electronAPI?.getPrinters) {
@@ -265,6 +302,51 @@ export default function App() {
     };
   }, [hydrated, isOnline]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Real-time multi-device Firestore listeners (pushes & receives updates across devices)
+  useEffect(() => {
+    if (!hydrated || !isOnline || cloudStatus === 'rules_required') return;
+
+    const unsubscribe = subscribeToFirestoreUpdates(
+      (snapshot) => {
+        const current = stateRef.current;
+        const merged = mergeCloudState(current, snapshot);
+        const localPrefs = loadPrinterPrefs();
+        const mergedWithLocalPrinter: StationSettings = {
+          ...merged.settings,
+          printerName: localPrefs.printerName,
+          paperSize: localPrefs.paperSize,
+        };
+
+        if (snapshot.tickets !== undefined) {
+          setTickets(merged.tickets);
+          saveTickets(merged.tickets).catch(() => undefined);
+        }
+        if (snapshot.pendingVehicles !== undefined) {
+          setPendingVehicles(merged.pendingVehicles);
+          savePendingVehicles(merged.pendingVehicles).catch(() => undefined);
+        }
+        if (snapshot.auditLogs !== undefined) {
+          setAuditLogs(merged.auditLogs);
+          saveAuditLogs(merged.auditLogs).catch(() => undefined);
+        }
+        if (snapshot.settings !== undefined) {
+          setSettings(mergedWithLocalPrinter);
+          saveSettings(mergedWithLocalPrinter).catch(() => undefined);
+        }
+        setCloudStatus('connected');
+        setCloudError(null);
+      },
+      (status, message) => {
+        setCloudStatus(status);
+        setCloudError(message);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [hydrated, isOnline, cloudStatus]);
+
   // Hybrid Auto-Sync every 30s or when coming online
   const runSync = useCallback(
     async (force = false) => {
@@ -276,6 +358,7 @@ export default function App() {
       const pendingCount = countPendingItems(tickets, pendingVehicles, auditLogs);
       if (
         pendingCount === 0 &&
+        !settingsPending &&
         deletedPendingIds.length === 0 &&
         deletedTicketIds.length === 0 &&
         deletedAuditLogIds.length === 0 &&
@@ -291,6 +374,7 @@ export default function App() {
           pendingVehicles,
           auditLogs,
           settings,
+          settingsPending,
           deletedTicketIds,
           deletedPendingIds,
           deletedAuditLogIds,
@@ -301,22 +385,48 @@ export default function App() {
         setCloudError(res.cloudError ?? null);
 
         if (res.ok && res.cloudSynced) {
-          const syncedTickets = tickets.map((t) => ({ ...t, syncStatus: 'synced' as const }));
-          const syncedPending = pendingVehicles.map((p) => ({
-            ...p,
-            syncStatus: 'synced' as const,
-          }));
-          const syncedLogs = auditLogs.map((l) => ({ ...l, syncStatus: 'synced' as const }));
+          const reconciledTicketMap = new Map(
+            (res.reconciledTickets ?? []).map((rt) => [rt.id, rt])
+          );
+          const reconciledPendingMap = new Map(
+            (res.reconciledPendingVehicles ?? []).map((rp) => [rp.id, rp])
+          );
+
+          const syncedTickets = tickets.map((t) => {
+            const updated = reconciledTicketMap.get(t.id);
+            return {
+              ...(updated ?? t),
+              isOfflineSerial: false,
+              syncStatus: 'synced' as const,
+            };
+          });
+          const syncedPending = pendingVehicles.map((p) => {
+            const updated = reconciledPendingMap.get(p.id);
+            return {
+              ...(updated ?? p),
+              isOfflineSerial: false,
+              syncStatus: 'synced' as const,
+            };
+          });
+          const syncedLogs = [
+            ...auditLogs.map((l) => ({ ...l, syncStatus: 'synced' as const })),
+            ...(res.generatedAuditLogs ?? []).map((l) => ({
+              ...l,
+              syncStatus: 'synced' as const,
+            })),
+          ];
 
           setTickets(syncedTickets);
           setPendingVehicles(syncedPending);
           setAuditLogs(syncedLogs);
+          setSettingsPending(false);
           setDeletedTicketIds([]);
           setDeletedPendingIds([]);
           setDeletedAuditLogIds([]);
           setLastSyncedAt(res.syncedAt);
           try {
             localStorage.setItem('alhameed_last_sync_v1', res.syncedAt);
+            localStorage.removeItem('alhameed_settings_dirty_v1');
             localStorage.removeItem('alhameed_deleted_tickets_v1');
             localStorage.removeItem('alhameed_deleted_pending_v1');
             localStorage.removeItem('alhameed_deleted_logs_v1');
@@ -342,6 +452,7 @@ export default function App() {
       pendingVehicles,
       auditLogs,
       settings,
+      settingsPending,
       deletedTicketIds,
       deletedPendingIds,
       deletedAuditLogIds,
@@ -583,7 +694,13 @@ export default function App() {
     const nextLogs = [...auditLogs, log];
 
     setSettings(nextSettings);
+    setSettingsPending(true);
     setAuditLogs(nextLogs);
+    try {
+      localStorage.setItem('alhameed_settings_dirty_v1', '1');
+    } catch {
+      // ignore
+    }
     saveSettings(nextSettings).catch(() => undefined);
     saveAuditLogs(nextLogs).catch(() => undefined);
   };
@@ -616,7 +733,13 @@ export default function App() {
     const nextLogs = [...auditLogs, log];
 
     setSettings(nextSettings);
+    setSettingsPending(true);
     setAuditLogs(nextLogs);
+    try {
+      localStorage.setItem('alhameed_settings_dirty_v1', '1');
+    } catch {
+      // ignore
+    }
     saveSettings(nextSettings).catch(() => undefined);
     saveAuditLogs(nextLogs).catch(() => undefined);
   };
@@ -888,7 +1011,8 @@ export default function App() {
     return <LoginScreen settings={settings} onLogin={handleLogin} />;
   }
 
-  const nextSerialNo = getNextSerialNumber(tickets, pendingVehicles);
+  const nextSerialInfo = generateTicketSerial(tickets, pendingVehicles, isOnline);
+  const nextSerialNo = nextSerialInfo.serialNo;
   const pendingSyncCount = countPendingItems(tickets, pendingVehicles, auditLogs);
 
   const availableTabs: Array<{ id: AppTab; label: string }> = [
@@ -1004,6 +1128,7 @@ export default function App() {
               settings={settings}
               printers={printers}
               nextSerialNo={nextSerialNo}
+              isOnline={isOnline}
               pendingVehicles={pendingVehicles}
               onSavePending={handleSavePending}
               onCompleteTicket={handleCompleteTicket}
@@ -1032,6 +1157,7 @@ export default function App() {
                 role={session.role}
                 tickets={tickets}
                 nextSerialNo={nextSerialNo}
+                isOnline={isOnline}
                 settings={settings}
                 printers={printers}
                 onSaveTicket={handleOwnerSaveTicket}

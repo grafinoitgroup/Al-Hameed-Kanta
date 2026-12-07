@@ -13,7 +13,10 @@ import {
   formatTicketTime,
   buildReceiptPdfFilename,
   computeDailyClosingSummary,
+  generateTicketSerial,
   normalizePaperSize,
+  parseSerialNumeric,
+  reconcileOfflineSerials,
   resolveRoleByPin,
   sanitizeAuditLogForFirestore,
   sanitizeSettingsForFirestore,
@@ -243,8 +246,29 @@ test('mergeCloudState respects deletedTicketIds, deletedPendingIds, and deletedA
   const { mergeCloudState } = await import('../services/syncService');
   const merged = mergeCloudState(
     {
-      tickets: [makeTicket({ id: 't-keep', serialNo: 2 }), makeTicket({ id: 't-del', serialNo: 1 })],
-      pendingVehicles: [],
+      tickets: [
+        makeTicket({ id: 't-keep', serialNo: 2 }),
+        makeTicket({ id: 't-del', serialNo: 1 }),
+        makeTicket({ id: 't-remote-deleted', serialNo: 9, syncStatus: 'synced' }),
+        makeTicket({ id: 't-local-pending', serialNo: 10, syncStatus: 'pending' }),
+      ],
+      pendingVehicles: [
+        {
+          id: 'p-remote-completed',
+          serialNo: 4,
+          vehicleNumber: 'KHI-1',
+          customerName: 'Party',
+          productName: 'Rice',
+          firstWeight: 18000,
+          fee: 400,
+          dateStr: '04/28/2026',
+          timeStr: '10:00',
+          isoDate: '2026-04-28',
+          createdAt: '2026-04-28T10:00:00.000Z',
+          createdByRole: 'operator',
+          syncStatus: 'synced',
+        },
+      ],
       auditLogs: [
         {
           id: 'log-keep',
@@ -304,13 +328,21 @@ test('mergeCloudState respects deletedTicketIds, deletedPendingIds, and deletedA
           summary: 'Deleted log',
           syncStatus: 'synced',
         },
+        {
+          id: 'log-keep',
+          timestamp: '2026-04-28T10:00:00.000Z',
+          action: 'LOGIN',
+          actorRole: 'super_admin',
+          summary: 'Signed in',
+          syncStatus: 'synced',
+        },
       ],
     }
   );
 
   assert.deepEqual(
     merged.tickets.map((t) => t.id),
-    ['t-keep']
+    ['t-local-pending', 't-keep']
   );
   assert.equal(merged.pendingVehicles.length, 0);
   assert.deepEqual(
@@ -318,6 +350,114 @@ test('mergeCloudState respects deletedTicketIds, deletedPendingIds, and deletedA
     ['log-keep']
   );
 });
+
+test('offline serial generation assigns OFF-<n> sequentially and reconciliation prevents duplicate S.No values', () => {
+  const localTickets: TicketRecord[] = [
+    makeTicket({ id: 't-1', serialNo: 4, syncStatus: 'synced' }),
+  ];
+
+  // Offline ticket 1 -> OFF-5
+  const s1 = generateTicketSerial(localTickets, [], false);
+  assert.equal(s1.serialNo, 'OFF-5');
+  assert.equal(s1.isOfflineSerial, true);
+  assert.ok(s1.clientId.length > 6);
+
+  const offTicket1 = makeTicket({
+    id: 'ticket-offline-a',
+    serialNo: s1.serialNo,
+    isOfflineSerial: s1.isOfflineSerial,
+    clientId: s1.clientId,
+    vehicleNumber: 'LHR-101',
+    createdAt: '2026-04-28T10:01:00.000Z',
+    syncStatus: 'pending',
+  });
+
+  // Offline ticket 2 -> OFF-6
+  const s2 = generateTicketSerial([localTickets[0], offTicket1], [], false);
+  assert.equal(s2.serialNo, 'OFF-6');
+  assert.equal(s2.isOfflineSerial, true);
+  assert.notEqual(s2.clientId, s1.clientId);
+
+  const offTicket2 = makeTicket({
+    id: 'ticket-offline-b',
+    serialNo: s2.serialNo,
+    isOfflineSerial: s2.isOfflineSerial,
+    clientId: s2.clientId,
+    vehicleNumber: 'BWN-202',
+    createdAt: '2026-04-28T10:02:00.000Z',
+    syncStatus: 'pending',
+  });
+
+  // Offline pending vehicle -> OFF-7
+  const s3 = generateTicketSerial([localTickets[0], offTicket1, offTicket2], [], false);
+  assert.equal(s3.serialNo, 'OFF-7');
+
+  const offPending = {
+    id: 'pending-offline-c',
+    serialNo: s3.serialNo,
+    isOfflineSerial: true,
+    clientId: s3.clientId,
+    vehicleNumber: 'FDL-303',
+    customerName: 'Party C',
+    productName: 'Wheat',
+    firstWeight: 22000,
+    fee: 400,
+    dateStr: '04/28/2026',
+    timeStr: '10:05',
+    isoDate: '2026-04-28',
+    createdAt: '2026-04-28T10:05:00.000Z',
+    createdByRole: 'operator' as const,
+    syncStatus: 'pending' as const,
+  };
+
+  // Meanwhile, another online device already created #5, #6, and #7 in Firestore
+  const remoteTickets = [
+    { id: 't-1', serialNo: 4 },
+    { id: 'remote-t-5', serialNo: 5 },
+    { id: 'remote-t-6', serialNo: 6 },
+  ];
+  const remotePendingVehicles = [{ id: 'remote-p-7', serialNo: 7 }];
+
+  const result = reconcileOfflineSerials({
+    pendingTickets: [offTicket1, offTicket2],
+    pendingVehicles: [offPending],
+    remoteTickets,
+    remotePendingVehicles,
+    allLocalTickets: [localTickets[0], offTicket1, offTicket2],
+    allLocalPending: [offPending],
+  });
+
+  // Original IDs must be preserved
+  assert.deepEqual(
+    result.tickets.map((t) => t.id),
+    ['ticket-offline-a', 'ticket-offline-b']
+  );
+  assert.equal(result.pendingVehicles[0].id, 'pending-offline-c');
+
+  // Assigned sequential numbers must not collide with remote #5, #6, #7
+  assert.equal(result.tickets[0].serialNo, 8);
+  assert.equal(result.tickets[1].serialNo, 9);
+  assert.equal(result.pendingVehicles[0].serialNo, 10);
+  assert.equal(result.tickets[0].isOfflineSerial, false);
+  assert.equal(result.reconciliations.length, 3);
+  assert.ok(result.reconciliations.every((r) => r.hadCollision));
+
+  // Verify zero duplicates across all remote + reconciled records
+  const allSerials = [
+    ...remoteTickets.map((r) => parseSerialNumeric(r.serialNo)),
+    ...remotePendingVehicles.map((r) => parseSerialNumeric(r.serialNo)),
+    ...result.tickets.map((t) => parseSerialNumeric(t.serialNo)),
+    ...result.pendingVehicles.map((p) => parseSerialNumeric(p.serialNo)),
+  ];
+  assert.equal(new Set(allSerials).size, allSerials.length);
+
+  // Sanitizer converts OFF-n safely to numeric serial and strips local-only metadata
+  const sanitized = sanitizeTicketForFirestore(offTicket1);
+  assert.equal(sanitized.serialNo, 5);
+  assert.equal('isOfflineSerial' in sanitized, false);
+  assert.equal('clientId' in sanitized, false);
+});
+
 
 
 

@@ -21,6 +21,7 @@ import {
   calculateMaunds37324,
   calculateMaunds40,
   calculateNetWeight,
+  compareSerialDesc,
   computeDailyClosingSummary,
   computeLedgerStats,
   filterTickets,
@@ -34,7 +35,8 @@ import { PrinterSelectorBar } from './PrinterSelectorBar';
 interface OwnerDashboardProps {
   role: UserRole;
   tickets: TicketRecord[];
-  nextSerialNo: number;
+  nextSerialNo: number | string;
+  isOnline?: boolean;
   settings: StationSettings;
   printers: PrinterInfo[];
   onSaveTicket: (ticket: TicketRecord, isNew: boolean) => void;
@@ -48,7 +50,7 @@ interface OwnerDashboardProps {
 interface EditorState {
   isNew: boolean;
   id?: string;
-  serialNo: number;
+  serialNo: number | string;
   vehicleNumber: string;
   customerName: string;
   productName: string;
@@ -66,6 +68,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   role,
   tickets,
   nextSerialNo,
+  isOnline = true,
   settings,
   printers,
   onSaveTicket,
@@ -95,7 +98,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     );
   }
 
-  const sorted = [...tickets].sort((a, b) => b.serialNo - a.serialNo);
+  const sorted = [...tickets].sort((a, b) => compareSerialDesc(a.serialNo, b.serialNo));
   const filtered = filterTickets(sorted, search, dateFrom, dateTo);
   const stats = computeLedgerStats(tickets);
   const filteredStats = computeLedgerStats(filtered);
@@ -164,9 +167,21 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     const nowIso = new Date().toISOString();
     const existing = tickets.find((item) => item.id === editor.id);
 
+    const offlineMode =
+      editor.isNew &&
+      ((typeof navigator !== 'undefined' && !navigator.onLine) ||
+        isOnline === false ||
+        typeof editor.serialNo === 'string');
+
     const record: TicketRecord = {
       id: editor.id ?? `ticket-${Date.now()}`,
       serialNo: editor.serialNo,
+      isOfflineSerial: editor.isNew
+        ? typeof editor.serialNo === 'string' || offlineMode
+        : existing?.isOfflineSerial,
+      clientId:
+        existing?.clientId ??
+        `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       vehicleNumber: editor.vehicleNumber.trim().toUpperCase(),
       customerName: editor.customerName.trim() || 'Cash Party',
       productName: editor.productName.trim() || 'General Cargo',

@@ -12,8 +12,9 @@ import {
   calculateNetWeight,
   formatIsoDate,
   formatTicketDate,
-  formatTicketTime,
+  generateTicketSerial,
   normalizePaperSize,
+  parseSerialNumeric,
 } from '../utils/weighingMath';
 
 const DB_NAME = 'al_hameed_kanta_db';
@@ -111,14 +112,14 @@ function buildSeedData(): {
       secondWeight: 12150,
       fee: 400,
       dateStr: todayStr,
-      timeStr: formatTicketTime(now),
+      timeStr: '15:30',
       firstWeightTime: '14:10',
-      secondWeightTime: formatTicketTime(now),
+      secondWeightTime: '15:30',
       isoDate: todayIso,
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString(),
+      createdAt: `${todayIso}T10:30:00.000Z`,
+      updatedAt: `${todayIso}T10:30:00.000Z`,
       createdByRole: 'operator',
-      syncStatus: 'pending',
+      syncStatus: 'synced',
       reprintCount: 0,
     },
     {
@@ -135,8 +136,8 @@ function buildSeedData(): {
       firstWeightTime: '15:05',
       secondWeightTime: '16:20',
       isoDate: yIso,
-      createdAt: yesterday.toISOString(),
-      updatedAt: yesterday.toISOString(),
+      createdAt: `${yIso}T11:20:00.000Z`,
+      updatedAt: `${yIso}T11:20:00.000Z`,
       createdByRole: 'admin',
       syncStatus: 'synced',
       reprintCount: 1,
@@ -155,8 +156,8 @@ function buildSeedData(): {
       firstWeightTime: '10:20',
       secondWeightTime: '11:05',
       isoDate: t2Iso,
-      createdAt: twoDaysAgo.toISOString(),
-      updatedAt: twoDaysAgo.toISOString(),
+      createdAt: `${t2Iso}T06:05:00.000Z`,
+      updatedAt: `${t2Iso}T06:05:00.000Z`,
       createdByRole: 'operator',
       syncStatus: 'synced',
       reprintCount: 0,
@@ -186,16 +187,16 @@ function buildSeedData(): {
       timeStr: '09:15',
       firstWeightTime: '09:15',
       isoDate: todayIso,
-      createdAt: now.toISOString(),
+      createdAt: `${todayIso}T04:15:00.000Z`,
       createdByRole: 'operator',
-      syncStatus: 'pending',
+      syncStatus: 'synced',
     },
   ];
 
   const auditLogs: AuditLogEntry[] = [
     {
       id: 'audit-seed-1',
-      timestamp: twoDaysAgo.toISOString(),
+      timestamp: `${t2Iso}T06:05:00.000Z`,
       action: 'TICKET_COMPLETED',
       actorRole: 'operator',
       summary: 'Completed S.No #1 for BWN-4410 (Net: 13,000 Kg, Fee: 400 Rs)',
@@ -204,7 +205,7 @@ function buildSeedData(): {
     },
     {
       id: 'audit-seed-2',
-      timestamp: yesterday.toISOString(),
+      timestamp: `${yIso}T11:20:00.000Z`,
       action: 'TICKET_COMPLETED',
       actorRole: 'admin',
       summary: 'Completed S.No #2 for LHR-8842 (Net: 20,000 Kg, Fee: 500 Rs)',
@@ -213,12 +214,12 @@ function buildSeedData(): {
     },
     {
       id: 'audit-seed-3',
-      timestamp: now.toISOString(),
+      timestamp: `${todayIso}T04:15:00.000Z`,
       action: 'FIRST_WEIGHT_SAVED',
       actorRole: 'operator',
       summary: 'Saved 1st weight for FDL-7190 (26,700 Kg) awaiting tare/gross',
       targetId: 'pending-seed-4',
-      syncStatus: 'pending',
+      syncStatus: 'synced',
     },
   ];
 
@@ -412,16 +413,20 @@ export function saveSession(session: AuthSession | null): void {
   writeLocalJson(LS_KEYS.SESSION, session);
 }
 
+export { generateTicketSerial };
+
 export function getNextSerialNumber(
   tickets: TicketRecord[],
   pendingVehicles: PendingVehicle[]
 ): number {
   let max = 0;
   for (const t of tickets) {
-    if (t.serialNo > max) max = t.serialNo;
+    const n = parseSerialNumeric(t.serialNo);
+    if (n > max) max = n;
   }
   for (const p of pendingVehicles) {
-    if (p.serialNo > max) max = p.serialNo;
+    const n = parseSerialNumeric(p.serialNo);
+    if (n > max) max = n;
   }
   return max + 1;
 }

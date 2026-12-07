@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, FileDown, Printer, Search } from 'lucide-react';
 import type { PaperSizeOption, PrinterInfo, StationSettings, TicketRecord } from '../types/kanta';
-import { filterTickets } from '../utils/weighingMath';
+import { compareSerialDesc, filterTickets } from '../utils/weighingMath';
 import { ReceiptSlip, type ReceiptSlipData } from './ReceiptSlip';
 import { PrinterSelectorBar } from './PrinterSelectorBar';
 
@@ -27,7 +27,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
   const [search, setSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<TicketRecord | null>(tickets[0] ?? null);
 
-  const sorted = [...tickets].sort((a, b) => b.serialNo - a.serialNo);
+  const sorted = [...tickets].sort((a, b) => compareSerialDesc(a.serialNo, b.serialNo));
   const filtered = filterTickets(sorted, search);
 
   const activeSlip: ReceiptSlipData | null = selectedTicket

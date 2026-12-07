@@ -17,6 +17,7 @@ import type {
   TicketRecord,
 } from '../types/kanta';
 import {
+  compareSerialDesc,
   filterTickets,
   formatIsoDate,
   ticketsToCsv,
@@ -24,7 +25,11 @@ import {
 } from '../utils/weighingMath';
 
 import { firebaseConfig } from '../firebaseConfig';
-import type { CloudSyncStatus } from '../services/syncService';
+import {
+  runSyncDiagnostics,
+  type CloudSyncStatus,
+  type SyncDiagnosticReport,
+} from '../services/syncService';
 
 export type BulkDeleteScope = 'tickets' | 'pending' | 'audit_logs' | 'all';
 
@@ -84,7 +89,19 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   const [confirmBulkScope, setConfirmBulkScope] = useState<BulkDeleteScope | null>(null);
   const [deleteFeedback, setDeleteFeedback] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isRunningDiag, setIsRunningDiag] = useState(false);
+  const [diagReport, setDiagReport] = useState<SyncDiagnosticReport | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleRunDiagnostics = async () => {
+    setIsRunningDiag(true);
+    try {
+      const report = await runSyncDiagnostics();
+      setDiagReport(report);
+    } finally {
+      setIsRunningDiag(false);
+    }
+  };
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,13 +169,13 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   };
 
   const filteredTickets = filterTickets(
-    [...tickets].sort((a, b) => b.serialNo - a.serialNo),
+    [...tickets].sort((a, b) => compareSerialDesc(a.serialNo, b.serialNo)),
     dataSearch
   );
 
   const qLower = dataSearch.trim().toLowerCase();
   const filteredPending = [...pendingVehicles]
-    .sort((a, b) => b.serialNo - a.serialNo)
+    .sort((a, b) => compareSerialDesc(a.serialNo, b.serialNo))
     .filter((p) => {
       if (!qLower) return true;
       return (
@@ -297,6 +314,47 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
               <span>Pull Cloud</span>
             </button>
           </div>
+          <button
+            type="button"
+            disabled={isRunningDiag}
+            onClick={() => {
+              handleRunDiagnostics().catch(() => undefined);
+            }}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-lg transition-colors"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{isRunningDiag ? 'Running Self-Test...' : 'Test Offline/Online Sync'}</span>
+          </button>
+          {diagReport && (
+            <div
+              data-testid="sync-diagnostics-report"
+              className="space-y-1.5 border border-slate-200 bg-slate-50 rounded-lg p-2.5 text-[11px]"
+            >
+              {[
+                diagReport.localStorageCheck,
+                diagReport.fontCacheCheck,
+                diagReport.firebaseCheck,
+              ].map((item) => (
+                <div key={item.label} className="leading-snug">
+                  <div className="flex items-center justify-between font-semibold">
+                    <span className="text-slate-800">{item.label}</span>
+                    <span
+                      className={
+                        item.status === 'pass'
+                          ? 'text-emerald-700'
+                          : item.status === 'warn'
+                          ? 'text-amber-700'
+                          : 'text-red-700'
+                      }
+                    >
+                      {item.status.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="text-slate-600">{item.detail}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* License Control Card */}

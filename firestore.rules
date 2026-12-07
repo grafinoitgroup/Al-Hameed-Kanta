@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // Shared validation primitives
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -119,7 +119,7 @@ service cloud.firestore {
         'titleUrdu', 'addressUrdu', 'operatorName', 'operatorPhone1',
         'operatorPhoneLabel', 'operatorPhone2', 'capacityLabel',
         'serviceBanner', 'sloganUrdu', 'guaranteeUrdu', 'defaultFee',
-        'licenseActive', 'licenseHolder', 'pins', 'updatedAt'
+        'licenseActive', 'licenseHolder', 'pins', 'printerName', 'paperSize', 'updatedAt'
       ])
       && data.titleUrdu is string && data.titleUrdu.size() <= 120
       && data.addressUrdu is string && data.addressUrdu.size() <= 160
@@ -140,6 +140,8 @@ service cloud.firestore {
       && data.pins.operator is string && data.pins.operator.size() >= 3 && data.pins.operator.size() <= 20
       && data.pins.admin is string && data.pins.admin.size() >= 3 && data.pins.admin.size() <= 20
       && data.pins.super_admin is string && data.pins.super_admin.size() >= 3 && data.pins.super_admin.size() <= 20
+      && (!('printerName' in data) || (data.printerName is string && data.printerName.size() <= 120))
+      && (!('paperSize' in data) || (data.paperSize in ['A4', 'Half-A4', 'A5', 'Letter']))
       && data.updatedAt is string && data.updatedAt.size() <= 40;
     }
 
@@ -154,8 +156,7 @@ service cloud.firestore {
       allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId;
       allow update: if isValidId(ticketId) && isValidTicket(incoming())
         && incoming().id == existing().id
-        && incoming().serialNo == existing().serialNo
-        && incoming().createdAt == existing().createdAt;
+        && incoming().serialNo == existing().serialNo;
       allow delete: if isValidId(ticketId);
     }
 
@@ -167,11 +168,11 @@ service cloud.firestore {
       allow delete: if isValidId(pendingId);
     }
 
-    // System audit logs (immutable updates; deletable by Super Admin reset)
+    // System audit logs (idempotent sync; deletable by Super Admin reset)
     match /audit_logs/{logId} {
       allow get, list: if true;
       allow create: if isValidId(logId) && isValidAuditLog(incoming()) && incoming().id == logId;
-      allow update: if false;
+      allow update: if isValidId(logId) && isValidAuditLog(incoming()) && incoming().id == existing().id;
       allow delete: if isValidId(logId);
     }
 

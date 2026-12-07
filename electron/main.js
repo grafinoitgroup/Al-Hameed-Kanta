@@ -1,5 +1,8 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
+
+const PROD_URL = 'https://alhameedkanta.pages.dev/';
+const DEV_URL = 'http://localhost:5173';
 
 function resolveElectronPageSize(paperSize) {
   switch (paperSize) {
@@ -29,7 +32,76 @@ function createWindow() {
     e.preventDefault();
     cb(list?.[0]?.portId || '');
   });
-  app.isPackaged ? win.loadFile(path.join(__dirname, '../dist/index.html')) : win.loadURL('http://localhost:5173');
+
+  let fallbackLoaded = false;
+
+  const refreshLatestDeployment = () => {
+    fallbackLoaded = false;
+    if (app.isPackaged) {
+      const currentUrl = win.webContents.getURL();
+      if (!currentUrl.startsWith(PROD_URL)) {
+        win.loadURL(PROD_URL);
+      } else {
+        win.webContents.reloadIgnoringCache();
+      }
+    } else {
+      win.webContents.reloadIgnoringCache();
+    }
+  };
+
+  win.webContents.on('did-fail-load', (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
+    if (errorCode === -3) {
+      return;
+    }
+    if (
+      app.isPackaged &&
+      isMainFrame !== false &&
+      !fallbackLoaded &&
+      (!validatedURL || validatedURL.startsWith('https://'))
+    ) {
+      fallbackLoaded = true;
+      win.loadFile(path.join(__dirname, '../dist/index.html'));
+    }
+  });
+
+  win.webContents.on('before-input-event', (event, input) => {
+    if (
+      input.type === 'keyDown' &&
+      (((input.control || input.meta) && input.key.toLowerCase() === 'r') || input.key === 'F5')
+    ) {
+      event.preventDefault();
+      refreshLatestDeployment();
+    }
+  });
+
+  const appMenu = Menu.buildFromTemplate([
+    {
+      label: 'App',
+      submenu: [
+        {
+          label: 'Check for Updates / Reload',
+          accelerator: 'CommandOrControl+R',
+          click: () => refreshLatestDeployment()
+        },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'toggleDevTools' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { role: 'togglefullscreen' }
+      ]
+    }
+  ]);
+  Menu.setApplicationMenu(appMenu);
+
+  app.isPackaged ? win.loadURL(PROD_URL) : win.loadURL(DEV_URL);
 
   ipcMain.handle('get-printers', async () => {
     const printers = await win.webContents.getPrintersAsync();

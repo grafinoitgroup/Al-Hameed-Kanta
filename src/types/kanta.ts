@@ -13,7 +13,9 @@ export interface AuthSession {
 
 export interface TicketRecord {
   id: string;
-  serialNo: number;
+  serialNo: number | string;
+  isOfflineSerial?: boolean;
+  clientId?: string;
   vehicleNumber: string;
   customerName: string;
   productName: string;
@@ -37,7 +39,9 @@ export interface TicketRecord {
 
 export interface PendingVehicle {
   id: string;
-  serialNo: number;
+  serialNo: number | string;
+  isOfflineSerial?: boolean;
+  clientId?: string;
   vehicleNumber: string;
   customerName: string;
   productName: string;
@@ -61,6 +65,7 @@ export type AuditActionType =
   | 'TICKET_ADDED'
   | 'TICKET_DELETED'
   | 'PENDING_DELETED'
+  | 'TICKET_SERIAL_RECONCILED'
   | 'DATA_CLEARED'
   | 'SETTINGS_UPDATED'
   | 'LICENSE_TOGGLED'

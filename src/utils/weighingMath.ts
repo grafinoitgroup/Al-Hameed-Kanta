@@ -1,4 +1,227 @@
-import type { AuditLogEntry, RolePins, StationSettings, TicketRecord, UserRole } from '../types/kanta';
+import type {
+  AuditLogEntry,
+  PendingVehicle,
+  RolePins,
+  StationSettings,
+  TicketRecord,
+  UserRole,
+} from '../types/kanta';
+
+export function parseSerialNumeric(serialNo: number | string | undefined | null): number {
+  if (typeof serialNo === 'number') {
+    return Number.isFinite(serialNo) && serialNo > 0 ? Math.round(serialNo) : 0;
+  }
+  if (typeof serialNo === 'string') {
+    const match = serialNo.trim().match(/(\d+)/);
+    if (!match) return 0;
+    const parsed = Number.parseInt(match[1], 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return 0;
+}
+
+export function compareSerialAsc(a: number | string, b: number | string): number {
+  return parseSerialNumeric(a) - parseSerialNumeric(b);
+}
+
+export function compareSerialDesc(a: number | string, b: number | string): number {
+  return parseSerialNumeric(b) - parseSerialNumeric(a);
+}
+
+export interface GeneratedSerialResult {
+  serialNo: number | string;
+  numericSerial: number;
+  isOfflineSerial: boolean;
+  clientId: string;
+}
+
+export function generateTicketSerial(
+  tickets: Array<{ serialNo: number | string }>,
+  pendingVehicles: Array<{ serialNo: number | string }>,
+  isOnline: boolean,
+  clientIdPrefix = 'client'
+): GeneratedSerialResult {
+  let maxLocal = 0;
+  for (const t of tickets) {
+    const num = parseSerialNumeric(t.serialNo);
+    if (num > maxLocal) maxLocal = num;
+  }
+  for (const p of pendingVehicles) {
+    const num = parseSerialNumeric(p.serialNo);
+    if (num > maxLocal) maxLocal = num;
+  }
+  const nextNumber = maxLocal + 1;
+  const clientId = `${clientIdPrefix}-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+
+  if (!isOnline) {
+    return {
+      serialNo: `OFF-${nextNumber}`,
+      numericSerial: nextNumber,
+      isOfflineSerial: true,
+      clientId,
+    };
+  }
+
+  return {
+    serialNo: nextNumber,
+    numericSerial: nextNumber,
+    isOfflineSerial: false,
+    clientId,
+  };
+}
+
+export interface SerialReconciliationEvent {
+  kind: 'ticket' | 'pending';
+  id: string;
+  vehicleNumber: string;
+  previousSerial: number | string;
+  assignedSerial: number;
+  hadCollision: boolean;
+}
+
+export function reconcileOfflineSerials(params: {
+  pendingTickets: TicketRecord[];
+  pendingVehicles: PendingVehicle[];
+  remoteTickets: Array<{ id: string; serialNo: number | string }>;
+  remotePendingVehicles: Array<{ id: string; serialNo: number | string }>;
+  allLocalTickets?: TicketRecord[];
+  allLocalPending?: PendingVehicle[];
+}): {
+  tickets: TicketRecord[];
+  pendingVehicles: PendingVehicle[];
+  reconciliations: SerialReconciliationEvent[];
+} {
+  const occupiedByDoc = new Map<number, string>();
+  let maxSerial = 0;
+
+  const registerOccupied = (id: string, rawSerial: number | string) => {
+    const num = parseSerialNumeric(rawSerial);
+    if (num <= 0) return;
+    if (!occupiedByDoc.has(num)) {
+      occupiedByDoc.set(num, id);
+    }
+    if (num > maxSerial) {
+      maxSerial = num;
+    }
+  };
+
+  for (const rt of params.remoteTickets) {
+    registerOccupied(rt.id, rt.serialNo);
+  }
+  for (const rp of params.remotePendingVehicles) {
+    registerOccupied(rp.id, rp.serialNo);
+  }
+  for (const lt of params.allLocalTickets ?? []) {
+    if (lt.syncStatus === 'synced' && !lt.isOfflineSerial && typeof lt.serialNo === 'number') {
+      registerOccupied(lt.id, lt.serialNo);
+    }
+  }
+  for (const lp of params.allLocalPending ?? []) {
+    if (lp.syncStatus === 'synced' && !lp.isOfflineSerial && typeof lp.serialNo === 'number') {
+      registerOccupied(lp.id, lp.serialNo);
+    }
+  }
+
+  const reconciliations: SerialReconciliationEvent[] = [];
+
+  const sortedTickets = [...params.pendingTickets].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt)
+  );
+  const reconciledTicketMap = new Map<string, TicketRecord>();
+
+  for (const ticket of sortedTickets) {
+    const candidate = parseSerialNumeric(ticket.serialNo);
+    const occupierId = candidate > 0 ? occupiedByDoc.get(candidate) : undefined;
+    const hasCollision = candidate <= 0 || (Boolean(occupierId) && occupierId !== ticket.id);
+    const wasOfflineFormat =
+      Boolean(ticket.isOfflineSerial) || typeof ticket.serialNo === 'string';
+
+    let assignedSerial: number;
+    if (hasCollision) {
+      assignedSerial = maxSerial + 1;
+      while (occupiedByDoc.has(assignedSerial)) {
+        assignedSerial += 1;
+      }
+    } else {
+      assignedSerial = candidate;
+    }
+
+    occupiedByDoc.set(assignedSerial, ticket.id);
+    if (assignedSerial > maxSerial) {
+      maxSerial = assignedSerial;
+    }
+
+    if (hasCollision || wasOfflineFormat) {
+      reconciliations.push({
+        kind: 'ticket',
+        id: ticket.id,
+        vehicleNumber: ticket.vehicleNumber,
+        previousSerial: ticket.serialNo,
+        assignedSerial,
+        hadCollision: hasCollision,
+      });
+    }
+
+    reconciledTicketMap.set(ticket.id, {
+      ...ticket,
+      serialNo: assignedSerial,
+      isOfflineSerial: false,
+    });
+  }
+
+  const sortedPending = [...params.pendingVehicles].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt)
+  );
+  const reconciledPendingMap = new Map<string, PendingVehicle>();
+
+  for (const pending of sortedPending) {
+    const candidate = parseSerialNumeric(pending.serialNo);
+    const occupierId = candidate > 0 ? occupiedByDoc.get(candidate) : undefined;
+    const hasCollision = candidate <= 0 || (Boolean(occupierId) && occupierId !== pending.id);
+    const wasOfflineFormat =
+      Boolean(pending.isOfflineSerial) || typeof pending.serialNo === 'string';
+
+    let assignedSerial: number;
+    if (hasCollision) {
+      assignedSerial = maxSerial + 1;
+      while (occupiedByDoc.has(assignedSerial)) {
+        assignedSerial += 1;
+      }
+    } else {
+      assignedSerial = candidate;
+    }
+
+    occupiedByDoc.set(assignedSerial, pending.id);
+    if (assignedSerial > maxSerial) {
+      maxSerial = assignedSerial;
+    }
+
+    if (hasCollision || wasOfflineFormat) {
+      reconciliations.push({
+        kind: 'pending',
+        id: pending.id,
+        vehicleNumber: pending.vehicleNumber,
+        previousSerial: pending.serialNo,
+        assignedSerial,
+        hadCollision: hasCollision,
+      });
+    }
+
+    reconciledPendingMap.set(pending.id, {
+      ...pending,
+      serialNo: assignedSerial,
+      isOfflineSerial: false,
+    });
+  }
+
+  return {
+    tickets: params.pendingTickets.map((t) => reconciledTicketMap.get(t.id) ?? t),
+    pendingVehicles: params.pendingVehicles.map((p) => reconciledPendingMap.get(p.id) ?? p),
+    reconciliations,
+  };
+}
 
 export function calculateNetWeight(firstWeight: number, secondWeight: number): number {
   const w1 = Number.isFinite(firstWeight) ? Math.max(0, firstWeight) : 0;
@@ -194,7 +417,7 @@ export function validateBackupJson(rawText: string): BackupPayload | null {
       (t): t is TicketRecord =>
         Boolean(t) &&
         typeof t.id === 'string' &&
-        typeof t.serialNo === 'number' &&
+        (typeof t.serialNo === 'number' || typeof t.serialNo === 'string') &&
         typeof t.vehicleNumber === 'string' &&
         typeof t.firstWeight === 'number' &&
         typeof t.secondWeight === 'number'
@@ -264,7 +487,7 @@ export function sanitizeTicketForFirestore(t: TicketRecord): TicketRecord {
 
   return {
     id: sanitizeFirestoreId(t.id),
-    serialNo: Math.round(clampNumber(t.serialNo, 1, 10000000, 1)),
+    serialNo: Math.round(clampNumber(parseSerialNumeric(t.serialNo), 1, 10000000, 1)),
     vehicleNumber: clampString(t.vehicleNumber, 32, 'UNKNOWN'),
     customerName: clampString(t.customerName, 120, 'Walk-in Customer'),
     productName: clampString(t.productName, 120, 'General Goods'),
@@ -288,13 +511,13 @@ export function sanitizeTicketForFirestore(t: TicketRecord): TicketRecord {
 }
 
 export function sanitizePendingForFirestore(
-  p: import('../types/kanta').PendingVehicle
-): import('../types/kanta').PendingVehicle {
+  p: PendingVehicle
+): PendingVehicle {
   const nowIso = new Date().toISOString();
   const resolvedTime = clampString(p.timeStr, 20, formatTicketTime(new Date()));
   return {
     id: sanitizeFirestoreId(p.id),
-    serialNo: Math.round(clampNumber(p.serialNo, 1, 10000000, 1)),
+    serialNo: Math.round(clampNumber(parseSerialNumeric(p.serialNo), 1, 10000000, 1)),
     vehicleNumber: clampString(p.vehicleNumber, 32, 'UNKNOWN'),
     customerName: clampString(p.customerName, 120, 'Walk-in Customer'),
     productName: clampString(p.productName, 120, 'General Goods'),
@@ -377,7 +600,7 @@ export function computeDailyClosingSummary(
 ): DailyClosingSummary {
   const todaysTickets = tickets
     .filter((t) => t.isoDate === isoDate)
-    .sort((a, b) => a.serialNo - b.serialNo);
+    .sort((a, b) => compareSerialAsc(a.serialNo, b.serialNo));
 
   let totalNetKg = 0;
   let totalCash = 0;

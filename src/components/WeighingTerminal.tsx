@@ -35,7 +35,8 @@ interface WeighingTerminalProps {
   role: UserRole;
   settings: StationSettings;
   printers: PrinterInfo[];
-  nextSerialNo: number;
+  nextSerialNo: number | string;
+  isOnline?: boolean;
   pendingVehicles: PendingVehicle[];
   onSavePending: (pending: PendingVehicle) => void;
   onCompleteTicket: (ticket: TicketRecord, pendingIdToRemove?: string) => void;
@@ -60,6 +61,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   settings,
   printers,
   nextSerialNo,
+  isOnline = true,
   pendingVehicles,
   onSavePending,
   onCompleteTicket,
@@ -76,7 +78,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const [secondWeight, setSecondWeight] = useState<string>('');
   const [fee, setFee] = useState<string>(String(settings.defaultFee));
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
-  const [activeSerialNo, setActiveSerialNo] = useState<number>(nextSerialNo);
+  const [activeSerialNo, setActiveSerialNo] = useState<number | string>(nextSerialNo);
   const [formError, setFormError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
 
@@ -266,9 +268,24 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
 
     const stamp = new Date();
     const recordedTime = firstWeightTime || formatTicketTime(stamp);
+    const offlineMode =
+      (typeof navigator !== 'undefined' && !navigator.onLine) ||
+      isOnline === false ||
+      typeof activeSerialNo === 'string';
+    const assignedSerial = activePendingId
+      ? activeSerialNo
+      : offlineMode && typeof activeSerialNo === 'number'
+      ? `OFF-${activeSerialNo}`
+      : activeSerialNo;
+    const clientId = `client-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+
     const pendingItem: PendingVehicle = {
       id: activePendingId ?? `pending-${Date.now()}`,
-      serialNo: activeSerialNo,
+      serialNo: assignedSerial,
+      isOfflineSerial: typeof assignedSerial === 'string' || offlineMode,
+      clientId,
       vehicleNumber: vehicleNumber.trim().toUpperCase(),
       customerName: customerName.trim() || 'Cash Party',
       productName: productName.trim() || 'General Cargo',
@@ -306,9 +323,24 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     const secondTime = formatTicketTime(stamp);
     const firstTime = firstWeightTime || secondTime;
     const computedNet = calculateNetWeight(w1, w2);
+    const offlineMode =
+      (typeof navigator !== 'undefined' && !navigator.onLine) ||
+      isOnline === false ||
+      typeof activeSerialNo === 'string';
+    const assignedSerial = activePendingId
+      ? activeSerialNo
+      : offlineMode && typeof activeSerialNo === 'number'
+      ? `OFF-${activeSerialNo}`
+      : activeSerialNo;
+    const clientId = `client-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+
     const ticket: TicketRecord = {
       id: `ticket-${Date.now()}`,
-      serialNo: activeSerialNo,
+      serialNo: assignedSerial,
+      isOfflineSerial: typeof assignedSerial === 'string' || offlineMode,
+      clientId,
       vehicleNumber: vehicleNumber.trim().toUpperCase(),
       customerName: customerName.trim() || 'Cash Party',
       productName: productName.trim() || 'General Cargo',
