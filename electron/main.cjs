@@ -23,7 +23,7 @@ function createWindow() {
     width: 1366,
     height: 850,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true
     }
   });
