@@ -313,6 +313,20 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
             __________ :دستخط
           </span>
         </div>
+        <div className="text-center font-receipt-sans text-[8.5px] font-semibold tracking-wide text-black/80 border-t border-black/20 pt-0.5 mt-0.5 leading-tight">
+          <div className="whitespace-nowrap">
+            Software Powered By: Grafino IT Group - 0333-6305066
+          </div>
+          <div
+            className="inline-flex items-center justify-center gap-1.5 font-urdu text-[9.5px] font-bold leading-[1.8] tracking-normal whitespace-nowrap"
+            dir="rtl"
+          >
+            <span>سافٹ ویئر تیار کردہ: گرافینو آئی ٹی گروپ</span>
+            <span className="font-receipt-sans text-[8.5px] font-bold tabular-nums" dir="ltr">
+              03336305066
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );
