@@ -1198,7 +1198,15 @@ export default function App() {
 
         {/* Clean Footer */}
         <footer className="border-t border-slate-200 bg-white py-3 px-6 text-center text-xs text-slate-500">
-          {settings.licenseHolder} · {settings.addressUrdu}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
+            <span className="font-medium text-slate-700">
+              Software Powered By: Grafino IT Group 03336305066
+            </span>
+            <span className="hidden sm:inline text-slate-300" aria-hidden="true">|</span>
+            <span className="text-slate-500">
+              © {new Date().getFullYear()} Copyright Grafino IT Group
+            </span>
+          </div>
         </footer>
       </div>
 
