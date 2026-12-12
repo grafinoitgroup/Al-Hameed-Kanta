@@ -247,9 +247,45 @@ export function formatTicketDate(date: Date): string {
 }
 
 export function formatTicketTime(date: Date): string {
-  const hh = String(date.getHours()).padStart(2, '0');
-  const min = String(date.getMinutes()).padStart(2, '0');
-  return `${hh}:${min}`;
+  const pktMs = date.getTime() + 5 * 60 * 60 * 1000;
+  const pkt = new Date(pktMs);
+  const hours24 = pkt.getUTCHours();
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 || 12;
+  const hh = String(hours12).padStart(2, '0');
+  const min = String(pkt.getUTCMinutes()).padStart(2, '0');
+  const sec = String(pkt.getUTCSeconds()).padStart(2, '0');
+  return `${hh}:${min}:${sec} ${period}`;
+}
+
+export function formatTime12Hour(timeStr?: string): string {
+  const raw = (timeStr ?? '').trim();
+  if (!raw) return '';
+
+  const already12h = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (already12h) {
+    const h = Number.parseInt(already12h[1], 10);
+    const hours12 = h % 12 || 12;
+    const hh = String(hours12).padStart(2, '0');
+    const mm = already12h[2];
+    const ss = already12h[3] ?? '00';
+    return `${hh}:${mm}:${ss} ${already12h[4].toUpperCase()}`;
+  }
+
+  const match24h = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (match24h) {
+    const h24 = Number.parseInt(match24h[1], 10);
+    if (h24 >= 0 && h24 <= 23) {
+      const period = h24 >= 12 ? 'PM' : 'AM';
+      const hours12 = h24 % 12 || 12;
+      const hh = String(hours12).padStart(2, '0');
+      const mm = match24h[2];
+      const ss = match24h[3] ?? '00';
+      return `${hh}:${mm}:${ss} ${period}`;
+    }
+  }
+
+  return raw;
 }
 
 export function formatIsoDate(date: Date): string {

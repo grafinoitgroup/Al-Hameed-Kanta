@@ -1,6 +1,11 @@
 import React from 'react';
 import type { SilentPrintOptions, StationSettings } from '../types/kanta';
-import { calculateMaunds37324, calculateMaunds40, calculateNetWeight } from '../utils/weighingMath';
+import {
+  calculateMaunds37324,
+  calculateMaunds40,
+  calculateNetWeight,
+  formatTime12Hour,
+} from '../utils/weighingMath';
 
 export interface ReceiptSlipData {
   serialNo: number | string;
@@ -45,7 +50,7 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
       className={`receipt-paper bg-white text-black px-[7mm] py-[3.5mm] flex flex-col justify-between select-none ${className}`}
     >
       {/* 1. Top Header Row (3-Column Borderless Header) */}
-      <div className="grid grid-cols-[1.05fr_1.4fr_1.45fr] items-center gap-2 pb-1.5">
+      <div className="grid grid-cols-[0.95fr_1.25fr_1.7fr] items-center gap-2 pb-1.5">
         {/* Left Column: Operator Details */}
         <div className="flex flex-col items-start text-left leading-tight">
           <div className="font-urdu text-[11px] font-bold leading-[2.0] text-black" dir="rtl">
@@ -139,7 +144,7 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
         {/* Right Column: Title & Address */}
         <div className="flex flex-col items-end text-right">
           <div
-            className="font-urdu text-[20px] font-bold leading-[2.0] text-black whitespace-nowrap"
+            className="font-urdu text-[25px] font-bold leading-[1.9] text-black whitespace-nowrap"
             dir="rtl"
           >
             {settings.titleUrdu}
@@ -179,7 +184,7 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
       </div>
 
       {/* 3. Main Weighing & Ticket Grid (4 Sections Left to Right) */}
-      <div className="grid grid-cols-[1.25fr_2.35fr_0.85fr_0.75fr] border-x-[1.5px] border-b-[1.5px] border-black">
+      <div className="grid grid-cols-[1.15fr_2.4fr_0.95fr_0.75fr] border-x-[1.5px] border-b-[1.5px] border-black">
         {/* Far-Left Box: Centered Multi-Line Urdu Notice */}
         <div className="border-r-[1.5px] border-black px-2 py-2 flex flex-col items-center justify-center text-center">
           <p className="font-urdu text-[10.5px] font-bold leading-[2.05] text-black" dir="rtl">
@@ -192,7 +197,7 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
         {/* Center-Left 4-Column Sub-Table (Header Row + Data Row) */}
         <div className="border-r-[1.5px] border-black grid grid-rows-[auto_1fr]">
           {/* Header Row */}
-          <div className="grid grid-cols-4 border-b-[1.5px] border-black text-center">
+          <div className="grid grid-cols-[1fr_0.72fr_1.03fr_1.25fr] border-b-[1.5px] border-black text-center">
             <div className="border-r-[1.5px] border-black px-1 py-1 flex flex-col items-center justify-center">
               <span className="font-urdu text-[10px] font-bold leading-[1.7]" dir="rtl">گاڑی نمبر</span>
               <span className="font-receipt-sans text-[10px] font-bold leading-tight">Vehicle</span>
@@ -212,33 +217,33 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
           </div>
 
           {/* Data Row */}
-          <div className="grid grid-cols-4 text-center items-center min-h-[44px]">
+          <div className="grid grid-cols-[1fr_0.72fr_1.03fr_1.25fr] text-center items-center min-h-[44px]">
             <div className="border-r-[1.5px] border-black h-full flex items-center justify-center px-1 font-receipt-sans text-[12px] font-bold uppercase tracking-wide">
               {data.vehicleNumber || '—'}
             </div>
             <div className="border-r-[1.5px] border-black h-full flex items-center justify-center px-1 font-receipt-sans text-[12px] font-bold tabular-nums">
               {data.serialNo}
             </div>
-            <div className="border-r-[1.5px] border-black h-full flex items-center justify-center px-1 font-receipt-sans text-[11px] font-bold tabular-nums">
+            <div className="border-r-[1.5px] border-black h-full flex items-center justify-center px-1 font-receipt-sans text-[11px] font-bold tabular-nums whitespace-nowrap">
               {data.dateStr}
             </div>
-            <div className="h-full flex items-center justify-center px-1 font-receipt-sans text-[11.5px] font-bold tabular-nums">
-              {data.timeStr}
+            <div className="h-full flex items-center justify-center px-1 font-receipt-sans text-[10.5px] font-bold tabular-nums whitespace-nowrap">
+              {formatTime12Hour(data.timeStr)}
             </div>
           </div>
         </div>
 
         {/* Center-Right Weights Values Column */}
         <div className="border-r-[1.5px] border-black grid grid-rows-3 text-right">
-          <div className="border-b border-black/40 px-2 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
-            <span className="text-[9px] font-semibold text-black/70">
-              {data.firstWeightTime || data.timeStr}
+          <div className="border-b border-black/40 px-1.5 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
+            <span className="text-[8.5px] font-semibold text-black/70 whitespace-nowrap">
+              {formatTime12Hour(data.firstWeightTime || data.timeStr)}
             </span>
             <span>{data.firstWeight}</span>
           </div>
-          <div className="border-b border-black/40 px-2 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
-            <span className="text-[9px] font-semibold text-black/70">
-              {data.secondWeightTime || data.timeStr}
+          <div className="border-b border-black/40 px-1.5 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
+            <span className="text-[8.5px] font-semibold text-black/70 whitespace-nowrap">
+              {formatTime12Hour(data.secondWeightTime || data.timeStr)}
             </span>
             <span>{data.secondWeight}</span>
           </div>

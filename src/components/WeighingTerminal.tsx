@@ -88,8 +88,16 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const [simBaseWeight, setSimBaseWeight] = useState(24580);
   const [liveWeight, setLiveWeight] = useState(0);
   const [scaleError, setScaleError] = useState('');
+  const [liveClock, setLiveClock] = useState<Date>(() => new Date());
   const serialPortRef = useRef<SerialPortLike | null>(null);
   const readerCancelRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setLiveClock(new Date());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Keep serial & default fee synced when not editing a recalled pending vehicle
   useEffect(() => {
@@ -199,8 +207,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const maunds37324 = calculateMaunds37324(netWeight);
   const feeAmount = Number.parseFloat(fee) || 0;
 
-  const now = new Date();
-  const currentTimeStr = formatTicketTime(now);
+  const currentTimeStr = formatTicketTime(liveClock);
   const previewSlipData: ReceiptSlipData = {
     serialNo: activeSerialNo,
     vehicleNumber: vehicleNumber.trim().toUpperCase() || 'AHK1234',
@@ -209,7 +216,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     firstWeight: w1,
     secondWeight: w2,
     fee: feeAmount,
-    dateStr: formatTicketDate(now),
+    dateStr: formatTicketDate(liveClock),
     timeStr: currentTimeStr,
     firstWeightTime: firstWeightTime || currentTimeStr,
     secondWeightTime: currentTimeStr,

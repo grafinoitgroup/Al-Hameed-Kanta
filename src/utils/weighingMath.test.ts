@@ -11,6 +11,7 @@ import {
   validateBackupJson,
   formatTicketDate,
   formatTicketTime,
+  formatTime12Hour,
   buildReceiptPdfFilename,
   computeDailyClosingSummary,
   generateTicketSerial,
@@ -74,10 +75,24 @@ test('serial weight parser extracts valid weights from weighbridge streams', () 
   assert.equal(parseSerialWeight('999999'), null);
 });
 
-test('date and time formatting produce receipt-exact strings', () => {
-  const d = new Date(2026, 3, 28, 19, 45);
-  assert.equal(formatTicketDate(d), '04/28/2026');
-  assert.equal(formatTicketTime(d), '19:45');
+test('date and time formatting produce Pakistan GMT+5 hh:mm:ss AM/PM strings', () => {
+  const dLocal = new Date(2026, 3, 28, 19, 45);
+  assert.equal(formatTicketDate(dLocal), '04/28/2026');
+
+  // 12:52:12 UTC -> 05:52:12 PM PKT (GMT+5)
+  assert.equal(formatTicketTime(new Date('2026-04-28T12:52:12Z')), '05:52:12 PM');
+  // 23:32:45 UTC -> 04:32:45 AM PKT (GMT+5)
+  assert.equal(formatTicketTime(new Date('2026-04-28T23:32:45Z')), '04:32:45 AM');
+  // 07:05:09 UTC -> 12:05:09 PM PKT (GMT+5)
+  assert.equal(formatTicketTime(new Date('2026-04-28T07:05:09Z')), '12:05:09 PM');
+  // 19:00:00 UTC -> 12:00:00 AM PKT (GMT+5)
+  assert.equal(formatTicketTime(new Date('2026-04-28T19:00:00Z')), '12:00:00 AM');
+
+  // Legacy 24-hour string normalization to 12-hour hh:mm:ss AM/PM
+  assert.equal(formatTime12Hour('14:32:45'), '02:32:45 PM');
+  assert.equal(formatTime12Hour('19:45'), '07:45:00 PM');
+  assert.equal(formatTime12Hour('04:32:45'), '04:32:45 AM');
+  assert.equal(formatTime12Hour('05:52:12 pm'), '05:52:12 PM');
 });
 
 test('ledger stats aggregate daily, monthly, and total weights accurately', () => {
