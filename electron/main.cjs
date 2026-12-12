@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 
 const PROD_URL = 'https://alhameedkanta.pages.dev/';
@@ -18,7 +19,7 @@ function resolveElectronPageSize(paperSize) {
   }
 }
 
-function createWindow() {
+async function createWindow() {
   const win = new BrowserWindow({
     width: 1366,
     height: 850,
@@ -101,7 +102,12 @@ function createWindow() {
   ]);
   Menu.setApplicationMenu(appMenu);
 
-  app.isPackaged ? win.loadURL(PROD_URL) : win.loadURL(DEV_URL);
+  if (app.isPackaged) {
+    await win.webContents.session.clearCache().catch(() => {});
+    win.loadURL(PROD_URL);
+  } else {
+    win.loadURL(DEV_URL);
+  }
 
   ipcMain.handle('get-printers', async () => {
     const printers = await win.webContents.getPrintersAsync();
@@ -125,4 +131,11 @@ function createWindow() {
     win.webContents.print(printConfig, (ok) => res(ok));
   }));
 }
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  await createWindow();
+  if (app.isPackaged) {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+  }
+});
