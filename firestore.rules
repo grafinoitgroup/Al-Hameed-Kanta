@@ -36,7 +36,8 @@ service cloud.firestore {
         'createdByRole', 'syncStatus', 'reprintCount'
       ])
       && data.keys().hasOnly([
-        'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
+        'id', 'serialNo', 'isOfflineSerial', 'clientId',
+        'vehicleNumber', 'customerName', 'productName',
         'firstWeight', 'secondWeight', 'netWeight', 'maunds40', 'maunds37324',
         'fee', 'dateStr', 'timeStr', 'firstWeightTime', 'secondWeightTime',
         'isoDate', 'createdAt', 'updatedAt',
@@ -44,6 +45,8 @@ service cloud.firestore {
       ])
       && isValidId(data.id)
       && data.serialNo is number && data.serialNo >= 1 && data.serialNo <= 10000000
+      && (!('isOfflineSerial' in data) || data.isOfflineSerial is bool)
+      && (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128))
       && data.vehicleNumber is string && data.vehicleNumber.size() >= 1 && data.vehicleNumber.size() <= 32
       && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
       && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
@@ -53,10 +56,10 @@ service cloud.firestore {
       && data.maunds40 is string && data.maunds40.size() <= 24
       && data.maunds37324 is string && data.maunds37324.size() <= 24
       && data.fee is number && data.fee >= 0 && data.fee <= 100000
-      && data.dateStr is string && data.dateStr.size() <= 20
-      && data.timeStr is string && data.timeStr.size() <= 20
-      && (!('firstWeightTime' in data) || (data.firstWeightTime is string && data.firstWeightTime.size() <= 20))
-      && (!('secondWeightTime' in data) || (data.secondWeightTime is string && data.secondWeightTime.size() <= 20))
+      && data.dateStr is string && data.dateStr.size() <= 32
+      && data.timeStr is string && data.timeStr.size() <= 32
+      && (!('firstWeightTime' in data) || (data.firstWeightTime is string && data.firstWeightTime.size() <= 32))
+      && (!('secondWeightTime' in data) || (data.secondWeightTime is string && data.secondWeightTime.size() <= 32))
       && data.isoDate is string && data.isoDate.size() <= 16
       && data.createdAt is string && data.createdAt.size() <= 40
       && data.updatedAt is string && data.updatedAt.size() <= 40
@@ -72,20 +75,23 @@ service cloud.firestore {
         'createdByRole', 'syncStatus'
       ])
       && data.keys().hasOnly([
-        'id', 'serialNo', 'vehicleNumber', 'customerName', 'productName',
+        'id', 'serialNo', 'isOfflineSerial', 'clientId',
+        'vehicleNumber', 'customerName', 'productName',
         'firstWeight', 'fee', 'dateStr', 'timeStr', 'firstWeightTime',
         'isoDate', 'createdAt', 'createdByRole', 'syncStatus'
       ])
       && isValidId(data.id)
       && data.serialNo is number && data.serialNo >= 1 && data.serialNo <= 10000000
+      && (!('isOfflineSerial' in data) || data.isOfflineSerial is bool)
+      && (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128))
       && data.vehicleNumber is string && data.vehicleNumber.size() >= 1 && data.vehicleNumber.size() <= 32
       && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
       && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
       && data.firstWeight is number && data.firstWeight >= 0 && data.firstWeight <= 200000
       && data.fee is number && data.fee >= 0 && data.fee <= 100000
-      && data.dateStr is string && data.dateStr.size() <= 20
-      && data.timeStr is string && data.timeStr.size() <= 20
-      && (!('firstWeightTime' in data) || (data.firstWeightTime is string && data.firstWeightTime.size() <= 20))
+      && data.dateStr is string && data.dateStr.size() <= 32
+      && data.timeStr is string && data.timeStr.size() <= 32
+      && (!('firstWeightTime' in data) || (data.firstWeightTime is string && data.firstWeightTime.size() <= 32))
       && data.isoDate is string && data.isoDate.size() <= 16
       && data.createdAt is string && data.createdAt.size() <= 40
       && isValidRole(data.createdByRole)
@@ -101,7 +107,7 @@ service cloud.firestore {
       ])
       && isValidId(data.id)
       && data.timestamp is string && data.timestamp.size() <= 40
-      && data.action is string && data.action.size() >= 1 && data.action.size() <= 40
+      && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
       && isValidRole(data.actorRole)
       && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
       && (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128))
@@ -150,13 +156,11 @@ service cloud.firestore {
       allow get: if true;
     }
 
-    // Completed weighbridge slips
+    // Completed & partial weighbridge slips (allows serial reconciliation & recall updates)
     match /tickets/{ticketId} {
       allow get, list: if true;
       allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId;
-      allow update: if isValidId(ticketId) && isValidTicket(incoming())
-        && incoming().id == existing().id
-        && incoming().serialNo == existing().serialNo;
+      allow update: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == existing().id;
       allow delete: if isValidId(ticketId);
     }
 

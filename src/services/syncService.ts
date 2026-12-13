@@ -107,7 +107,26 @@ export function classifyFirestoreError(err: unknown): {
   };
 }
 
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && !navigator.onLine;
+}
+
+export async function safeTestFirestoreConnection(): Promise<{
+  connected: boolean;
+  error?: string;
+}> {
+  if (isOffline()) {
+    return { connected: false };
+  }
+  try {
+    return await testFirestoreConnection();
+  } catch {
+    return { connected: false };
+  }
+}
+
 function logFirestoreIssue(err: unknown, operationType: OperationType, path: string): void {
+  if (isOffline()) return;
   const info = {
     error: err instanceof Error ? err.message : String(err),
     operationType,
@@ -132,13 +151,12 @@ async function commitInBatches(
 }
 
 export async function pushPendingToServer(payload: SyncPayload): Promise<SyncResponse> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (isOffline()) {
     return {
       ok: false,
       syncedAt: '',
       cloudSynced: false,
       cloudStatus: 'offline',
-      cloudError: 'Device is offline. Changes queued safely in IndexedDB.',
     };
   }
 
@@ -270,6 +288,14 @@ export async function pushPendingToServer(payload: SyncPayload): Promise<SyncRes
       },
     };
   } catch (err) {
+    if (isOffline()) {
+      return {
+        ok: false,
+        syncedAt: '',
+        cloudSynced: false,
+        cloudStatus: 'offline',
+      };
+    }
     logFirestoreIssue(err, OperationType.WRITE, 'tickets|pending_vehicles|audit_logs|station_config');
     const classified = classifyFirestoreError(err);
     return {
@@ -283,11 +309,10 @@ export async function pushPendingToServer(payload: SyncPayload): Promise<SyncRes
 }
 
 export async function pullStateFromFirestore(): Promise<CloudPullResult> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (isOffline()) {
     return {
       ok: false,
       cloudStatus: 'offline',
-      error: 'Device is offline.',
     };
   }
 
@@ -325,6 +350,12 @@ export async function pullStateFromFirestore(): Promise<CloudPullResult> {
       settings,
     };
   } catch (err) {
+    if (isOffline()) {
+      return {
+        ok: false,
+        cloudStatus: 'offline',
+      };
+    }
     logFirestoreIssue(err, OperationType.LIST, 'tickets|pending_vehicles|audit_logs|station_config');
     const classified = classifyFirestoreError(err);
     return {
@@ -443,64 +474,76 @@ export function subscribeToFirestoreUpdates(
   onUpdate: (snapshot: LiveFirestoreSnapshot) => void,
   onError?: (status: CloudSyncStatus, message: string) => void
 ): () => void {
+  if (isOffline()) {
+    return () => {};
+  }
+
   const handleErr = (err: unknown, op: OperationType, path: string) => {
+    if (isOffline()) {
+      onError?.('offline', '');
+      return;
+    }
     logFirestoreIssue(err, op, path);
     const classified = classifyFirestoreError(err);
     onError?.(classified.status, classified.message);
   };
 
-  const unsubTickets = onSnapshot(
-    query(collection(db, 'tickets'), limit(500)),
-    (snap) => {
-      const tickets: TicketRecord[] = snap.docs.map((d) => ({
-        ...(d.data() as TicketRecord),
-        syncStatus: 'synced',
-      }));
-      onUpdate({ tickets });
-    },
-    (err) => handleErr(err, OperationType.LIST, 'tickets')
-  );
+  try {
+    const unsubTickets = onSnapshot(
+      query(collection(db, 'tickets'), limit(500)),
+      (snap) => {
+        const tickets: TicketRecord[] = snap.docs.map((d) => ({
+          ...(d.data() as TicketRecord),
+          syncStatus: 'synced',
+        }));
+        onUpdate({ tickets });
+      },
+      (err) => handleErr(err, OperationType.LIST, 'tickets')
+    );
 
-  const unsubPending = onSnapshot(
-    query(collection(db, 'pending_vehicles'), limit(200)),
-    (snap) => {
-      const pendingVehicles: PendingVehicle[] = snap.docs.map((d) => ({
-        ...(d.data() as PendingVehicle),
-        syncStatus: 'synced',
-      }));
-      onUpdate({ pendingVehicles });
-    },
-    (err) => handleErr(err, OperationType.LIST, 'pending_vehicles')
-  );
+    const unsubPending = onSnapshot(
+      query(collection(db, 'pending_vehicles'), limit(200)),
+      (snap) => {
+        const pendingVehicles: PendingVehicle[] = snap.docs.map((d) => ({
+          ...(d.data() as PendingVehicle),
+          syncStatus: 'synced',
+        }));
+        onUpdate({ pendingVehicles });
+      },
+      (err) => handleErr(err, OperationType.LIST, 'pending_vehicles')
+    );
 
-  const unsubLogs = onSnapshot(
-    query(collection(db, 'audit_logs'), limit(300)),
-    (snap) => {
-      const auditLogs: AuditLogEntry[] = snap.docs.map((d) => ({
-        ...(d.data() as AuditLogEntry),
-        syncStatus: 'synced',
-      }));
-      onUpdate({ auditLogs });
-    },
-    (err) => handleErr(err, OperationType.LIST, 'audit_logs')
-  );
+    const unsubLogs = onSnapshot(
+      query(collection(db, 'audit_logs'), limit(300)),
+      (snap) => {
+        const auditLogs: AuditLogEntry[] = snap.docs.map((d) => ({
+          ...(d.data() as AuditLogEntry),
+          syncStatus: 'synced',
+        }));
+        onUpdate({ auditLogs });
+      },
+      (err) => handleErr(err, OperationType.LIST, 'audit_logs')
+    );
 
-  const unsubConfig = onSnapshot(
-    doc(db, 'station_config', 'default'),
-    (snap) => {
-      if (snap.exists()) {
-        onUpdate({ settings: snap.data() as StationSettings });
-      }
-    },
-    (err) => handleErr(err, OperationType.GET, 'station_config/default')
-  );
+    const unsubConfig = onSnapshot(
+      doc(db, 'station_config', 'default'),
+      (snap) => {
+        if (snap.exists()) {
+          onUpdate({ settings: snap.data() as StationSettings });
+        }
+      },
+      (err) => handleErr(err, OperationType.GET, 'station_config/default')
+    );
 
-  return () => {
-    unsubTickets();
-    unsubPending();
-    unsubLogs();
-    unsubConfig();
-  };
+    return () => {
+      unsubTickets();
+      unsubPending();
+      unsubLogs();
+      unsubConfig();
+    };
+  } catch {
+    return () => {};
+  }
 }
 
 export function countPendingItems(

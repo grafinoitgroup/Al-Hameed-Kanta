@@ -35,15 +35,14 @@ import {
   mergeCloudState,
   pullStateFromFirestore,
   pushPendingToServer,
+  safeTestFirestoreConnection,
   subscribeToFirestoreUpdates,
   type CloudSyncStatus,
 } from './services/syncService';
-import { testFirestoreConnection } from './firebaseConfig';
 import { LoginScreen } from './components/LoginScreen';
 import { type RecalledSlipPayload, WeighingTerminal } from './components/WeighingTerminal';
 import { RecentSlipsView } from './components/RecentSlipsView';
 import { OwnerDashboard } from './components/OwnerDashboard';
-import { type BulkDeleteScope, DeveloperBackend } from './components/DeveloperBackend';
 import {
   printSlipDocument,
   ReceiptSlip,
@@ -52,15 +51,25 @@ import {
 import { buildReceiptPdfFilename } from './utils/weighingMath';
 import { exportReceiptElementToPdf } from './utils/pdfExport';
 
-const ROLE_LABELS: Record<UserRole, { en: string; ur: string }> = {
+const ROLE_LABELS: Record<'operator' | 'admin', { en: string; ur: string }> = {
   operator: { en: 'Operator', ur: 'آپریٹر' },
-  admin: { en: 'Admin / Owner', ur: 'ایڈمن / مالک' },
-  super_admin: { en: 'Super Admin', ur: 'سپرایڈمن' },
+  admin: { en: 'Owner', ur: 'مالک' },
 };
+
+function getRoleLabel(role: UserRole): { en: string; ur: string } {
+  return role === 'admin' ? ROLE_LABELS.admin : ROLE_LABELS.operator;
+}
 
 export default function App() {
   const [hydrated, setHydrated] = useState(false);
-  const [session, setSession] = useState<AuthSession | null>(() => loadSavedSession());
+  const [session, setSession] = useState<AuthSession | null>(() => {
+    const saved = loadSavedSession();
+    if (saved && saved.role !== 'operator' && saved.role !== 'admin') {
+      saveSession(null);
+      return null;
+    }
+    return saved;
+  });
   const [activeTab, setActiveTab] = useState<AppTab>('terminal');
   const [recalledSlip, setRecalledSlip] = useState<RecalledSlipPayload | null>(null);
 
@@ -76,44 +85,12 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'checking'
   );
-  const [cloudError, setCloudError] = useState<string | null>(null);
-  const [deletedTicketIds, setDeletedTicketIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem('alhameed_deleted_tickets_v1');
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
   const [deletedPendingIds, setDeletedPendingIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('alhameed_deleted_pending_v1');
       return raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
       return [];
-    }
-  });
-  const [deletedAuditLogIds, setDeletedAuditLogIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem('alhameed_deleted_logs_v1');
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('alhameed_last_sync_v1');
-    } catch {
-      return null;
-    }
-  });
-
-  const [settingsPending, setSettingsPending] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('alhameed_settings_dirty_v1') === '1';
-    } catch {
-      return false;
     }
   });
   const [activePrintSlip, setActivePrintSlip] = useState<ReceiptSlipData | null>(null);
@@ -127,8 +104,6 @@ export default function App() {
     auditLogs,
     settings,
     deletedPendingIds,
-    deletedTicketIds,
-    deletedAuditLogIds,
   });
 
   useEffect(() => {
@@ -138,8 +113,6 @@ export default function App() {
       auditLogs,
       settings,
       deletedPendingIds,
-      deletedTicketIds,
-      deletedAuditLogIds,
     };
   }, [
     tickets,
@@ -147,8 +120,6 @@ export default function App() {
     auditLogs,
     settings,
     deletedPendingIds,
-    deletedTicketIds,
-    deletedAuditLogIds,
   ]);
 
   const refreshPrinters = useCallback(() => {
@@ -246,47 +217,48 @@ export default function App() {
       return;
     }
     let active = true;
-    testFirestoreConnection().then(async (probe) => {
-      if (!active) return;
-      if (!probe.connected) {
-        if (probe.error?.toLowerCase().includes('permission')) {
-          setCloudStatus('rules_required');
-          setCloudError(probe.error);
-        } else {
-          setCloudStatus('offline');
-          setCloudError(probe.error ?? null);
-        }
-        return;
-      }
-
-      setCloudStatus('connected');
-      setCloudError(null);
-
-      if (!initialCloudPulledRef.current) {
-        initialCloudPulledRef.current = true;
-        const pulled = await pullStateFromFirestore();
+    safeTestFirestoreConnection()
+      .then(async (probe) => {
         if (!active) return;
-        if (pulled.ok) {
-          const merged = mergeCloudState(stateRef.current, pulled);
-          const localPrefs = loadPrinterPrefs();
-          const mergedWithLocalPrinter: StationSettings = {
-            ...merged.settings,
-            printerName: localPrefs.printerName,
-            paperSize: localPrefs.paperSize,
-          };
-          setTickets(merged.tickets);
-          setPendingVehicles(merged.pendingVehicles);
-          setAuditLogs(merged.auditLogs);
-          setSettings(mergedWithLocalPrinter);
-          await Promise.all([
-            saveTickets(merged.tickets),
-            savePendingVehicles(merged.pendingVehicles),
-            saveAuditLogs(merged.auditLogs),
-            saveSettings(mergedWithLocalPrinter),
-          ]);
+        if (!probe.connected) {
+          if (probe.error?.toLowerCase().includes('permission')) {
+            setCloudStatus('rules_required');
+          } else {
+            setCloudStatus('offline');
+          }
+          return;
         }
-      }
-    });
+
+        setCloudStatus('connected');
+
+        if (!initialCloudPulledRef.current) {
+          initialCloudPulledRef.current = true;
+          const pulled = await pullStateFromFirestore();
+          if (!active) return;
+          if (pulled.ok) {
+            const merged = mergeCloudState(stateRef.current, pulled);
+            const localPrefs = loadPrinterPrefs();
+            const mergedWithLocalPrinter: StationSettings = {
+              ...merged.settings,
+              printerName: localPrefs.printerName,
+              paperSize: localPrefs.paperSize,
+            };
+            setTickets(merged.tickets);
+            setPendingVehicles(merged.pendingVehicles);
+            setAuditLogs(merged.auditLogs);
+            setSettings(mergedWithLocalPrinter);
+            await Promise.all([
+              saveTickets(merged.tickets),
+              savePendingVehicles(merged.pendingVehicles),
+              saveAuditLogs(merged.auditLogs),
+              saveSettings(mergedWithLocalPrinter),
+            ]);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setCloudStatus('offline');
+      });
     return () => {
       active = false;
     };
@@ -324,11 +296,9 @@ export default function App() {
           saveSettings(mergedWithLocalPrinter).catch(() => undefined);
         }
         setCloudStatus('connected');
-        setCloudError(null);
       },
-      (status, message) => {
+      (status) => {
         setCloudStatus(status);
-        setCloudError(message);
       }
     );
 
@@ -339,21 +309,14 @@ export default function App() {
 
   // Hybrid Auto-Sync every 30s or when coming online
   const runSync = useCallback(
-    async (force = false) => {
+    async () => {
       if (!hydrated) return;
-      if (!navigator.onLine && !force) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setCloudStatus('offline');
         return;
       }
       const pendingCount = countPendingItems(tickets, pendingVehicles, auditLogs);
-      if (
-        pendingCount === 0 &&
-        !settingsPending &&
-        deletedPendingIds.length === 0 &&
-        deletedTicketIds.length === 0 &&
-        deletedAuditLogIds.length === 0 &&
-        !force
-      ) {
+      if (pendingCount === 0 && deletedPendingIds.length === 0) {
         return;
       }
 
@@ -364,15 +327,10 @@ export default function App() {
           pendingVehicles,
           auditLogs,
           settings,
-          settingsPending,
-          deletedTicketIds,
           deletedPendingIds,
-          deletedAuditLogIds,
-          force,
         });
 
         setCloudStatus(res.cloudStatus);
-        setCloudError(res.cloudError ?? null);
 
         if (res.ok && res.cloudSynced) {
           const reconciledTicketMap = new Map(
@@ -409,17 +367,10 @@ export default function App() {
           setTickets(syncedTickets);
           setPendingVehicles(syncedPending);
           setAuditLogs(syncedLogs);
-          setSettingsPending(false);
-          setDeletedTicketIds([]);
           setDeletedPendingIds([]);
-          setDeletedAuditLogIds([]);
-          setLastSyncedAt(res.syncedAt);
           try {
             localStorage.setItem('alhameed_last_sync_v1', res.syncedAt);
-            localStorage.removeItem('alhameed_settings_dirty_v1');
-            localStorage.removeItem('alhameed_deleted_tickets_v1');
             localStorage.removeItem('alhameed_deleted_pending_v1');
-            localStorage.removeItem('alhameed_deleted_logs_v1');
           } catch {
             // ignore
           }
@@ -442,18 +393,15 @@ export default function App() {
       pendingVehicles,
       auditLogs,
       settings,
-      settingsPending,
-      deletedTicketIds,
       deletedPendingIds,
-      deletedAuditLogIds,
     ]
   );
 
   useEffect(() => {
     if (!hydrated || !isOnline) return;
-    runSync(false).catch(() => undefined);
+    runSync().catch(() => undefined);
     const interval = window.setInterval(() => {
-      runSync(false).catch(() => undefined);
+      runSync().catch(() => undefined);
     }, 30000);
     return () => window.clearInterval(interval);
   }, [hydrated, isOnline, runSync]);
@@ -511,17 +459,19 @@ export default function App() {
   );
 
   const handleLogin = (role: UserRole) => {
+    const allowedRole: 'operator' | 'admin' = role === 'admin' ? 'admin' : 'operator';
+    const label = getRoleLabel(allowedRole);
     const newSession: AuthSession = {
-      role,
-      displayName: ROLE_LABELS[role].en,
-      urduRoleTitle: ROLE_LABELS[role].ur,
+      role: allowedRole,
+      displayName: label.en,
+      urduRoleTitle: label.ur,
       loggedInAt: new Date().toISOString(),
     };
     setSession(newSession);
     saveSession(newSession);
     setActiveTab('terminal');
 
-    const log = appendAudit('LOGIN', role, `${ROLE_LABELS[role].en} signed into terminal`);
+    const log = appendAudit('LOGIN', allowedRole, `${label.en} signed into terminal`);
     const nextLogs = [...auditLogs, log];
     setAuditLogs(nextLogs);
     saveAuditLogs(nextLogs).catch(() => undefined);
@@ -529,10 +479,11 @@ export default function App() {
 
   const handleLogout = () => {
     if (session) {
+      const label = getRoleLabel(session.role);
       const log = appendAudit(
         'LOGOUT',
         session.role,
-        `${ROLE_LABELS[session.role].en} signed out`
+        `${label.en} signed out`
       );
       const nextLogs = [...auditLogs, log];
       setAuditLogs(nextLogs);
@@ -740,26 +691,6 @@ export default function App() {
     saveAuditLogs(nextLogs).catch(() => undefined);
   };
 
-  const handleUpdateSettings = (nextSettings: StationSettings) => {
-    const log = appendAudit(
-      'SETTINGS_UPDATED',
-      session?.role ?? 'super_admin',
-      'Updated station header, capacity, fee, or role PIN settings'
-    );
-    const nextLogs = [...auditLogs, log];
-
-    setSettings(nextSettings);
-    setSettingsPending(true);
-    setAuditLogs(nextLogs);
-    try {
-      localStorage.setItem('alhameed_settings_dirty_v1', '1');
-    } catch {
-      // ignore
-    }
-    saveSettings(nextSettings).catch(() => undefined);
-    saveAuditLogs(nextLogs).catch(() => undefined);
-  };
-
   const handleChangePrinterSettings = (patch: {
     printerName?: string;
     paperSize?: PaperSizeOption;
@@ -772,286 +703,6 @@ export default function App() {
     };
     setSettings(nextSettings);
     saveSettings(nextSettings).catch(() => undefined);
-  };
-
-  const handleToggleLicense = (active: boolean) => {
-    const nextSettings: StationSettings = {
-      ...settings,
-      licenseActive: active,
-      updatedAt: new Date().toISOString(),
-    };
-    const log = appendAudit(
-      'LICENSE_TOGGLED',
-      session?.role ?? 'super_admin',
-      `Set terminal software license to ${active ? 'ACTIVE' : 'LOCKED'}`
-    );
-    const nextLogs = [...auditLogs, log];
-
-    setSettings(nextSettings);
-    setSettingsPending(true);
-    setAuditLogs(nextLogs);
-    try {
-      localStorage.setItem('alhameed_settings_dirty_v1', '1');
-    } catch {
-      // ignore
-    }
-    saveSettings(nextSettings).catch(() => undefined);
-    saveAuditLogs(nextLogs).catch(() => undefined);
-  };
-
-  const handleForceSync = async () => {
-    const log = appendAudit(
-      'FORCE_SYNC',
-      session?.role ?? 'super_admin',
-      'Manual force sync triggered from Developer Backend'
-    );
-    const nextLogs = [...auditLogs, log];
-    setAuditLogs(nextLogs);
-    await saveAuditLogs(nextLogs);
-    await runSync(true);
-  };
-
-  const handlePullFromCloud = async () => {
-    setIsSyncing(true);
-    try {
-      const pulled = await pullStateFromFirestore();
-      setCloudStatus(pulled.cloudStatus);
-      setCloudError(pulled.error ?? null);
-      if (pulled.ok) {
-        const merged = mergeCloudState(
-          {
-            tickets,
-            pendingVehicles,
-            auditLogs,
-            settings,
-            deletedPendingIds,
-            deletedTicketIds,
-            deletedAuditLogIds,
-          },
-          pulled
-        );
-        const localPrefs = loadPrinterPrefs();
-        const mergedWithLocalPrinter: StationSettings = {
-          ...merged.settings,
-          printerName: localPrefs.printerName,
-          paperSize: localPrefs.paperSize,
-        };
-        const nowStr = new Date().toISOString();
-        setTickets(merged.tickets);
-        setPendingVehicles(merged.pendingVehicles);
-        setAuditLogs(merged.auditLogs);
-        setSettings(mergedWithLocalPrinter);
-        setLastSyncedAt(nowStr);
-        try {
-          localStorage.setItem('alhameed_last_sync_v1', nowStr);
-        } catch {
-          // ignore
-        }
-        await Promise.all([
-          saveTickets(merged.tickets),
-          savePendingVehicles(merged.pendingVehicles),
-          saveAuditLogs(merged.auditLogs),
-          saveSettings(mergedWithLocalPrinter),
-        ]);
-      }
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  const syncDeletedImmediately = async (params: {
-    nextTickets: TicketRecord[];
-    nextPending: PendingVehicle[];
-    nextLogs: AuditLogEntry[];
-    nextDeletedTickets: string[];
-    nextDeletedPending: string[];
-    nextDeletedLogs: string[];
-  }) => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    setIsSyncing(true);
-    try {
-      const res = await pushPendingToServer({
-        tickets: params.nextTickets,
-        pendingVehicles: params.nextPending,
-        auditLogs: params.nextLogs,
-        settings,
-        deletedTicketIds: params.nextDeletedTickets,
-        deletedPendingIds: params.nextDeletedPending,
-        deletedAuditLogIds: params.nextDeletedLogs,
-        force: false,
-      });
-      setCloudStatus(res.cloudStatus);
-      setCloudError(res.cloudError ?? null);
-      if (res.ok && res.cloudSynced) {
-        setDeletedTicketIds([]);
-        setDeletedPendingIds([]);
-        setDeletedAuditLogIds([]);
-        setLastSyncedAt(res.syncedAt);
-        try {
-          localStorage.setItem('alhameed_last_sync_v1', res.syncedAt);
-          localStorage.removeItem('alhameed_deleted_tickets_v1');
-          localStorage.removeItem('alhameed_deleted_pending_v1');
-          localStorage.removeItem('alhameed_deleted_logs_v1');
-        } catch {
-          // ignore
-        }
-      }
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  const handleDeleteTicket = async (ticket: TicketRecord) => {
-    if (session?.role !== 'super_admin') return;
-    const nextTickets = tickets.filter((t) => t.id !== ticket.id);
-    const nextDeletedTickets = Array.from(new Set([...deletedTicketIds, ticket.id]));
-    const log = appendAudit(
-      'TICKET_DELETED',
-      'super_admin',
-      `Deleted slip S.No #${ticket.serialNo} (${ticket.vehicleNumber})`,
-      ticket.id
-    );
-    const nextLogs = [...auditLogs, log];
-
-    setTickets(nextTickets);
-    setDeletedTicketIds(nextDeletedTickets);
-    setAuditLogs(nextLogs);
-    try {
-      localStorage.setItem('alhameed_seeded_v1', '1');
-      localStorage.setItem('alhameed_deleted_tickets_v1', JSON.stringify(nextDeletedTickets));
-    } catch {
-      // ignore
-    }
-    await Promise.all([saveTickets(nextTickets), saveAuditLogs(nextLogs)]);
-    await syncDeletedImmediately({
-      nextTickets,
-      nextPending: pendingVehicles,
-      nextLogs,
-      nextDeletedTickets,
-      nextDeletedPending: deletedPendingIds,
-      nextDeletedLogs: deletedAuditLogIds,
-    });
-  };
-
-  const handleDeletePending = async (pending: PendingVehicle) => {
-    if (session?.role !== 'super_admin') return;
-    const nextPending = pendingVehicles.filter((p) => p.id !== pending.id);
-    const nextDeletedPending = Array.from(new Set([...deletedPendingIds, pending.id]));
-    const log = appendAudit(
-      'PENDING_DELETED',
-      'super_admin',
-      `Deleted pending vehicle S.No #${pending.serialNo} (${pending.vehicleNumber})`,
-      pending.id
-    );
-    const nextLogs = [...auditLogs, log];
-
-    setPendingVehicles(nextPending);
-    setDeletedPendingIds(nextDeletedPending);
-    setAuditLogs(nextLogs);
-    try {
-      localStorage.setItem('alhameed_seeded_v1', '1');
-      localStorage.setItem('alhameed_deleted_pending_v1', JSON.stringify(nextDeletedPending));
-    } catch {
-      // ignore
-    }
-    await Promise.all([savePendingVehicles(nextPending), saveAuditLogs(nextLogs)]);
-    await syncDeletedImmediately({
-      nextTickets: tickets,
-      nextPending,
-      nextLogs,
-      nextDeletedTickets: deletedTicketIds,
-      nextDeletedPending,
-      nextDeletedLogs: deletedAuditLogIds,
-    });
-  };
-
-  const handleBulkDeleteData = async (scope: BulkDeleteScope) => {
-    if (session?.role !== 'super_admin') return;
-
-    const deleteTicketsFlag = scope === 'tickets' || scope === 'all';
-    const deletePendingFlag = scope === 'pending' || scope === 'all';
-    const deleteLogsFlag = scope === 'audit_logs' || scope === 'all';
-
-    const nextTickets = deleteTicketsFlag ? [] : tickets;
-    const nextPending = deletePendingFlag ? [] : pendingVehicles;
-
-    const nextDeletedTickets = deleteTicketsFlag
-      ? Array.from(new Set([...deletedTicketIds, ...tickets.map((t) => t.id)]))
-      : deletedTicketIds;
-    const nextDeletedPending = deletePendingFlag
-      ? Array.from(new Set([...deletedPendingIds, ...pendingVehicles.map((p) => p.id)]))
-      : deletedPendingIds;
-    const nextDeletedLogs = deleteLogsFlag
-      ? Array.from(new Set([...deletedAuditLogIds, ...auditLogs.map((l) => l.id)]))
-      : deletedAuditLogIds;
-
-    let nextLogs: AuditLogEntry[];
-    if (deleteLogsFlag) {
-      nextLogs = [];
-    } else {
-      const summary =
-        scope === 'tickets'
-          ? `Deleted all ${tickets.length} completed tickets`
-          : `Deleted all ${pendingVehicles.length} pending vehicles`;
-      nextLogs = [...auditLogs, appendAudit('DATA_CLEARED', 'super_admin', summary)];
-    }
-
-    setTickets(nextTickets);
-    setPendingVehicles(nextPending);
-    setAuditLogs(nextLogs);
-    setDeletedTicketIds(nextDeletedTickets);
-    setDeletedPendingIds(nextDeletedPending);
-    setDeletedAuditLogIds(nextDeletedLogs);
-
-    try {
-      localStorage.setItem('alhameed_seeded_v1', '1');
-      localStorage.setItem('alhameed_deleted_tickets_v1', JSON.stringify(nextDeletedTickets));
-      localStorage.setItem('alhameed_deleted_pending_v1', JSON.stringify(nextDeletedPending));
-      localStorage.setItem('alhameed_deleted_logs_v1', JSON.stringify(nextDeletedLogs));
-    } catch {
-      // ignore
-    }
-
-    await Promise.all([
-      saveTickets(nextTickets),
-      savePendingVehicles(nextPending),
-      saveAuditLogs(nextLogs),
-    ]);
-
-    await syncDeletedImmediately({
-      nextTickets,
-      nextPending,
-      nextLogs,
-      nextDeletedTickets,
-      nextDeletedPending,
-      nextDeletedLogs,
-    });
-  };
-
-  const handleRestoreBackup = (payload: {
-    tickets: TicketRecord[];
-    auditLogs?: AuditLogEntry[];
-    settings?: StationSettings;
-  }) => {
-    const restoredTickets = payload.tickets.map((t) => ({
-      ...t,
-      syncStatus: 'pending' as const,
-    }));
-    const log = appendAudit(
-      'BACKUP_RESTORED',
-      session?.role ?? 'super_admin',
-      `Restored ${restoredTickets.length} tickets from JSON backup`
-    );
-    const nextLogs = [...(payload.auditLogs ?? auditLogs), log];
-
-    setTickets(restoredTickets);
-    setAuditLogs(nextLogs);
-    if (payload.settings) {
-      setSettings(payload.settings);
-      saveSettings(payload.settings).catch(() => undefined);
-    }
-    saveTickets(restoredTickets).catch(() => undefined);
-    saveAuditLogs(nextLogs).catch(() => undefined);
   };
 
   if (!hydrated) {
@@ -1074,11 +725,8 @@ export default function App() {
     { id: 'terminal', label: 'Weighing Terminal' },
     { id: 'slips', label: 'Recent Slips' },
   ];
-  if (session.role === 'admin' || session.role === 'super_admin') {
+  if (session.role === 'admin') {
     availableTabs.push({ id: 'owner', label: 'Owner Dashboard' });
-  }
-  if (session.role === 'super_admin') {
-    availableTabs.push({ id: 'developer', label: 'Developer Backend' });
   }
 
   const resolvedTab: AppTab = availableTabs.some((t) => t.id === activeTab)
@@ -1160,7 +808,7 @@ export default function App() {
               </div>
 
               <span className="hidden sm:inline text-xs text-slate-500 whitespace-nowrap">
-                {ROLE_LABELS[session.role].en}
+                {getRoleLabel(session.role).en}
               </span>
 
               <button
@@ -1212,47 +860,19 @@ export default function App() {
             />
           )}
 
-          {resolvedTab === 'owner' &&
-            (session.role === 'admin' || session.role === 'super_admin') && (
-              <OwnerDashboard
-                role={session.role}
-                tickets={tickets}
-                nextSerialNo={nextSerialNo}
-                isOnline={isOnline}
-                settings={settings}
-                printers={printers}
-                onSaveTicket={handleOwnerSaveTicket}
-                onDeleteTicket={session.role === 'super_admin' ? handleDeleteTicket : undefined}
-                onReprint={handleReprintTicket}
-                onSavePdf={handleSavePdfTicket}
-                onChangePrinterSettings={handleChangePrinterSettings}
-                onRefreshPrinters={refreshPrinters}
-              />
-            )}
-
-          {resolvedTab === 'developer' && session.role === 'super_admin' && (
-            <DeveloperBackend
-              settings={settings}
+          {resolvedTab === 'owner' && session.role === 'admin' && (
+            <OwnerDashboard
+              role={session.role}
               tickets={tickets}
-              pendingVehicles={pendingVehicles}
-              auditLogs={auditLogs}
+              nextSerialNo={nextSerialNo}
               isOnline={isOnline}
-              isSyncing={isSyncing}
-              pendingSyncCount={pendingSyncCount}
-              pendingDeleteCount={
-                deletedTicketIds.length + deletedPendingIds.length + deletedAuditLogIds.length
-              }
-              lastSyncedAt={lastSyncedAt}
-              cloudStatus={cloudStatus}
-              cloudError={cloudError}
-              onUpdateSettings={handleUpdateSettings}
-              onToggleLicense={handleToggleLicense}
-              onForceSync={handleForceSync}
-              onPullFromCloud={handlePullFromCloud}
-              onRestoreBackup={handleRestoreBackup}
-              onDeleteTicket={handleDeleteTicket}
-              onDeletePending={handleDeletePending}
-              onBulkDeleteData={handleBulkDeleteData}
+              settings={settings}
+              printers={printers}
+              onSaveTicket={handleOwnerSaveTicket}
+              onReprint={handleReprintTicket}
+              onSavePdf={handleSavePdfTicket}
+              onChangePrinterSettings={handleChangePrinterSettings}
+              onRefreshPrinters={refreshPrinters}
             />
           )}
         </main>

@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 
-const PROD_URL = 'https://alhameedkanta.pages.dev/';
+const LOCAL_INDEX_PATH = path.join(__dirname, '../dist/index.html');
 const DEV_URL = 'http://localhost:5173';
 
 function resolveElectronPageSize(paperSize) {
@@ -34,36 +34,13 @@ async function createWindow() {
     cb(list?.[0]?.portId || '');
   });
 
-  let fallbackLoaded = false;
-
-  const refreshLatestDeployment = () => {
-    fallbackLoaded = false;
+  const reloadApp = () => {
     if (app.isPackaged) {
-      const currentUrl = win.webContents.getURL();
-      if (!currentUrl.startsWith(PROD_URL)) {
-        win.loadURL(PROD_URL);
-      } else {
-        win.webContents.reloadIgnoringCache();
-      }
+      win.loadFile(LOCAL_INDEX_PATH);
     } else {
       win.webContents.reloadIgnoringCache();
     }
   };
-
-  win.webContents.on('did-fail-load', (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
-    if (errorCode === -3) {
-      return;
-    }
-    if (
-      app.isPackaged &&
-      isMainFrame !== false &&
-      !fallbackLoaded &&
-      (!validatedURL || validatedURL.startsWith('https://'))
-    ) {
-      fallbackLoaded = true;
-      win.loadFile(path.join(__dirname, '../dist/index.html'));
-    }
-  });
 
   win.webContents.on('before-input-event', (event, input) => {
     if (
@@ -71,7 +48,7 @@ async function createWindow() {
       (((input.control || input.meta) && input.key.toLowerCase() === 'r') || input.key === 'F5')
     ) {
       event.preventDefault();
-      refreshLatestDeployment();
+      reloadApp();
     }
   });
 
@@ -80,9 +57,9 @@ async function createWindow() {
       label: 'App',
       submenu: [
         {
-          label: 'Check for Updates / Reload',
+          label: 'Reload',
           accelerator: 'CommandOrControl+R',
-          click: () => refreshLatestDeployment()
+          click: () => reloadApp()
         },
         { type: 'separator' },
         { role: 'quit' }
@@ -103,8 +80,7 @@ async function createWindow() {
   Menu.setApplicationMenu(appMenu);
 
   if (app.isPackaged) {
-    await win.webContents.session.clearCache().catch(() => {});
-    win.loadURL(PROD_URL);
+    win.loadFile(LOCAL_INDEX_PATH);
   } else {
     win.loadURL(DEV_URL);
   }
