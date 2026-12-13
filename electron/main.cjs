@@ -25,7 +25,8 @@ async function createWindow() {
     height: 850,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true
+      contextIsolation: true,
+      devTools: !app.isPackaged
     }
   });
   win.webContents.session.setPermissionCheckHandler((_, p) => p === 'serial');
@@ -33,6 +34,9 @@ async function createWindow() {
     e.preventDefault();
     cb(list?.[0]?.portId || '');
   });
+
+  Menu.setApplicationMenu(null);
+  win.removeMenu();
 
   const reloadApp = () => {
     if (app.isPackaged) {
@@ -43,43 +47,33 @@ async function createWindow() {
   };
 
   win.webContents.on('before-input-event', (event, input) => {
-    if (
-      input.type === 'keyDown' &&
-      (((input.control || input.meta) && input.key.toLowerCase() === 'r') || input.key === 'F5')
-    ) {
+    if (input.type !== 'keyDown') return;
+
+    const key = String(input.key || '').toLowerCase();
+    const ctrlOrMeta = Boolean(input.control || input.meta);
+
+    if (app.isPackaged) {
+      const isDevToolsShortcut =
+        key === 'f12' ||
+        (ctrlOrMeta && input.shift && (key === 'i' || key === 'j' || key === 'c')) ||
+        (ctrlOrMeta && key === 'u');
+
+      if (isDevToolsShortcut) {
+        event.preventDefault();
+        return;
+      }
+    }
+
+    if ((ctrlOrMeta && key === 'r') || key === 'f5') {
       event.preventDefault();
       reloadApp();
     }
   });
 
-  const appMenu = Menu.buildFromTemplate([
-    {
-      label: 'App',
-      submenu: [
-        {
-          label: 'Reload',
-          accelerator: 'CommandOrControl+R',
-          click: () => reloadApp()
-        },
-        { type: 'separator' },
-        { role: 'quit' }
-      ]
-    },
-    { role: 'editMenu' },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'toggleDevTools' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { role: 'togglefullscreen' }
-      ]
-    }
-  ]);
-  Menu.setApplicationMenu(appMenu);
-
   if (app.isPackaged) {
+    win.webContents.on('context-menu', (event) => {
+      event.preventDefault();
+    });
     win.loadFile(LOCAL_INDEX_PATH);
   } else {
     win.loadURL(DEV_URL);

@@ -15,7 +15,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ settings, onLogin }) =
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const matchedRole = resolveRoleByPin(pin, settings.pins);
-    if (matchedRole === 'operator' || matchedRole === 'admin') {
+    if (matchedRole) {
       setError('');
       onLogin(matchedRole);
     } else {
