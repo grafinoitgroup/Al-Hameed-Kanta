@@ -39,9 +39,12 @@ interface ReceiptSlipProps {
 }
 
 export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, className = '' }) => {
-  const netWeight = calculateNetWeight(data.firstWeight, data.secondWeight);
-  const maunds40 = calculateMaunds40(netWeight);
-  const maunds37324 = calculateMaunds37324(netWeight);
+  const hasFirstWeight = Number.isFinite(data.firstWeight) && data.firstWeight > 0;
+  const hasSecondWeight = Number.isFinite(data.secondWeight) && data.secondWeight > 0;
+  const hasBothWeights = hasFirstWeight && hasSecondWeight;
+  const netWeight = hasBothWeights ? calculateNetWeight(data.firstWeight, data.secondWeight) : 0;
+  const maunds40 = hasBothWeights ? calculateMaunds40(netWeight) : '—';
+  const maunds37324 = hasBothWeights ? calculateMaunds37324(netWeight) : '—';
 
   return (
     <div
@@ -237,18 +240,18 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
         <div className="border-r-[1.5px] border-black grid grid-rows-3 text-right">
           <div className="border-b border-black/40 px-1.5 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
             <span className="text-[8.5px] font-semibold text-black/70 whitespace-nowrap">
-              {formatTime12Hour(data.firstWeightTime || data.timeStr)}
+              {hasFirstWeight ? formatTime12Hour(data.firstWeightTime || data.timeStr) : ''}
             </span>
-            <span>{data.firstWeight}</span>
+            <span>{hasFirstWeight ? data.firstWeight : '—'}</span>
           </div>
           <div className="border-b border-black/40 px-1.5 flex items-center justify-between gap-1 font-receipt-sans text-[12.5px] font-bold tabular-nums">
             <span className="text-[8.5px] font-semibold text-black/70 whitespace-nowrap">
-              {formatTime12Hour(data.secondWeightTime || data.timeStr)}
+              {hasSecondWeight ? formatTime12Hour(data.secondWeightTime || data.timeStr) : ''}
             </span>
-            <span>{data.secondWeight}</span>
+            <span>{hasSecondWeight ? data.secondWeight : '—'}</span>
           </div>
           <div className="px-2 flex items-center justify-end font-receipt-sans text-[13px] font-bold tabular-nums">
-            {netWeight}
+            {hasBothWeights ? netWeight : '—'}
           </div>
         </div>
 

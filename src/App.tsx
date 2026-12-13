@@ -40,7 +40,7 @@ import {
 } from './services/syncService';
 import { testFirestoreConnection } from './firebaseConfig';
 import { LoginScreen } from './components/LoginScreen';
-import { WeighingTerminal } from './components/WeighingTerminal';
+import { type RecalledSlipPayload, WeighingTerminal } from './components/WeighingTerminal';
 import { RecentSlipsView } from './components/RecentSlipsView';
 import { OwnerDashboard } from './components/OwnerDashboard';
 import { type BulkDeleteScope, DeveloperBackend } from './components/DeveloperBackend';
@@ -62,6 +62,7 @@ export default function App() {
   const [hydrated, setHydrated] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(() => loadSavedSession());
   const [activeTab, setActiveTab] = useState<AppTab>('terminal');
+  const [recalledSlip, setRecalledSlip] = useState<RecalledSlipPayload | null>(null);
 
   const [tickets, setTickets] = useState<TicketRecord[]>([]);
   const [pendingVehicles, setPendingVehicles] = useState<PendingVehicle[]>([]);
@@ -266,18 +267,7 @@ export default function App() {
         const pulled = await pullStateFromFirestore();
         if (!active) return;
         if (pulled.ok) {
-          const merged = mergeCloudState(
-            {
-              tickets,
-              pendingVehicles,
-              auditLogs,
-              settings,
-              deletedPendingIds,
-              deletedTicketIds,
-              deletedAuditLogIds,
-            },
-            pulled
-          );
+          const merged = mergeCloudState(stateRef.current, pulled);
           const localPrefs = loadPrinterPrefs();
           const mergedWithLocalPrinter: StationSettings = {
             ...merged.settings,
@@ -574,7 +564,11 @@ export default function App() {
   };
 
   const handleCompleteTicket = (ticket: TicketRecord, pendingIdToRemove?: string) => {
-    const nextTickets = [ticket, ...tickets];
+    const existingIndex = tickets.findIndex((t) => t.id === ticket.id);
+    const isUpdate = existingIndex >= 0;
+    const nextTickets = isUpdate
+      ? tickets.map((t) => (t.id === ticket.id ? ticket : t))
+      : [ticket, ...tickets];
     const nextPending = pendingIdToRemove
       ? pendingVehicles.filter((p) => p.id !== pendingIdToRemove)
       : pendingVehicles;
@@ -590,9 +584,9 @@ export default function App() {
     }
 
     const log = appendAudit(
-      'TICKET_COMPLETED',
+      isUpdate ? 'TICKET_EDITED' : 'TICKET_COMPLETED',
       session?.role ?? 'operator',
-      `Completed S.No #${ticket.serialNo} for ${ticket.vehicleNumber} (Net: ${ticket.netWeight.toLocaleString()} Kg, Fee: ${ticket.fee} Rs)`,
+      `${isUpdate ? 'Updated' : 'Completed'} S.No #${ticket.serialNo} for ${ticket.vehicleNumber} (Net: ${ticket.netWeight.toLocaleString()} Kg, Fee: ${ticket.fee} Rs)`,
       ticket.id
     );
     const nextLogs = [...auditLogs, log];
@@ -605,6 +599,15 @@ export default function App() {
     savePendingVehicles(nextPending).catch(() => undefined);
     saveAuditLogs(nextLogs).catch(() => undefined);
   };
+
+  const handleRecallSlipToTerminal = (payload: RecalledSlipPayload) => {
+    setRecalledSlip(payload);
+    setActiveTab('terminal');
+  };
+
+  const handleClearRecalledSlip = useCallback(() => {
+    setRecalledSlip(null);
+  }, []);
 
   const handleReprintTicket = (ticket: TicketRecord) => {
     const updatedTickets = tickets.map((t) =>
@@ -635,8 +638,8 @@ export default function App() {
       fee: ticket.fee,
       dateStr: ticket.dateStr,
       timeStr: ticket.timeStr,
-      firstWeightTime: ticket.firstWeightTime ?? ticket.timeStr,
-      secondWeightTime: ticket.secondWeightTime ?? ticket.timeStr,
+      firstWeightTime: ticket.firstWeight > 0 ? ticket.firstWeightTime ?? ticket.timeStr : '',
+      secondWeightTime: ticket.secondWeight > 0 ? ticket.secondWeightTime ?? ticket.timeStr : '',
     });
   };
 
@@ -661,8 +664,60 @@ export default function App() {
       fee: ticket.fee,
       dateStr: ticket.dateStr,
       timeStr: ticket.timeStr,
-      firstWeightTime: ticket.firstWeightTime ?? ticket.timeStr,
-      secondWeightTime: ticket.secondWeightTime ?? ticket.timeStr,
+      firstWeightTime: ticket.firstWeight > 0 ? ticket.firstWeightTime ?? ticket.timeStr : '',
+      secondWeightTime: ticket.secondWeight > 0 ? ticket.secondWeightTime ?? ticket.timeStr : '',
+    });
+  };
+
+  const handleReprintPending = (pending: PendingVehicle) => {
+    const log = appendAudit(
+      'TICKET_REPRINTED',
+      session?.role ?? 'operator',
+      `Reprinted 1st-weight slip S.No #${pending.serialNo} (${pending.vehicleNumber})`,
+      pending.id
+    );
+    const nextLogs = [...auditLogs, log];
+    setAuditLogs(nextLogs);
+    saveAuditLogs(nextLogs).catch(() => undefined);
+
+    triggerPrint({
+      serialNo: pending.serialNo,
+      vehicleNumber: pending.vehicleNumber,
+      customerName: pending.customerName,
+      productName: pending.productName,
+      firstWeight: pending.firstWeight,
+      secondWeight: 0,
+      fee: pending.fee,
+      dateStr: pending.dateStr,
+      timeStr: pending.timeStr,
+      firstWeightTime: pending.firstWeightTime ?? pending.timeStr,
+      secondWeightTime: '',
+    });
+  };
+
+  const handleSavePdfPending = (pending: PendingVehicle) => {
+    const log = appendAudit(
+      'TICKET_PDF_SAVED',
+      session?.role ?? 'operator',
+      `Saved PDF 1st-weight slip S.No #${pending.serialNo} (${pending.vehicleNumber})`,
+      pending.id
+    );
+    const nextLogs = [...auditLogs, log];
+    setAuditLogs(nextLogs);
+    saveAuditLogs(nextLogs).catch(() => undefined);
+
+    triggerSavePdf({
+      serialNo: pending.serialNo,
+      vehicleNumber: pending.vehicleNumber,
+      customerName: pending.customerName,
+      productName: pending.productName,
+      firstWeight: pending.firstWeight,
+      secondWeight: 0,
+      fee: pending.fee,
+      dateStr: pending.dateStr,
+      timeStr: pending.timeStr,
+      firstWeightTime: pending.firstWeightTime ?? pending.timeStr,
+      secondWeightTime: '',
     });
   };
 
@@ -1130,6 +1185,8 @@ export default function App() {
               nextSerialNo={nextSerialNo}
               isOnline={isOnline}
               pendingVehicles={pendingVehicles}
+              recalledSlip={recalledSlip}
+              onClearRecalledSlip={handleClearRecalledSlip}
               onSavePending={handleSavePending}
               onCompleteTicket={handleCompleteTicket}
               onPrintSlip={(slip, _id, executePrint) => triggerPrint(slip, executePrint)}
@@ -1142,10 +1199,14 @@ export default function App() {
           {resolvedTab === 'slips' && (
             <RecentSlipsView
               tickets={tickets}
+              pendingVehicles={pendingVehicles}
               settings={settings}
               printers={printers}
+              onRecallSlip={handleRecallSlipToTerminal}
               onReprint={handleReprintTicket}
               onSavePdf={handleSavePdfTicket}
+              onReprintPending={handleReprintPending}
+              onSavePdfPending={handleSavePdfPending}
               onChangePrinterSettings={handleChangePrinterSettings}
               onRefreshPrinters={refreshPrinters}
             />

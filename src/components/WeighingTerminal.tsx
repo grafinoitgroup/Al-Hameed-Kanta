@@ -31,6 +31,10 @@ import {
 import { ReceiptSlip, type ReceiptSlipData } from './ReceiptSlip';
 import { PrinterSelectorBar } from './PrinterSelectorBar';
 
+export type RecalledSlipPayload =
+  | { kind: 'pending'; pending: PendingVehicle }
+  | { kind: 'ticket'; ticket: TicketRecord };
+
 interface WeighingTerminalProps {
   role: UserRole;
   settings: StationSettings;
@@ -38,6 +42,8 @@ interface WeighingTerminalProps {
   nextSerialNo: number | string;
   isOnline?: boolean;
   pendingVehicles: PendingVehicle[];
+  recalledSlip?: RecalledSlipPayload | null;
+  onClearRecalledSlip?: () => void;
   onSavePending: (pending: PendingVehicle) => void;
   onCompleteTicket: (ticket: TicketRecord, pendingIdToRemove?: string) => void;
   onPrintSlip: (
@@ -63,6 +69,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   nextSerialNo,
   isOnline = true,
   pendingVehicles,
+  recalledSlip = null,
+  onClearRecalledSlip,
   onSavePending,
   onCompleteTicket,
   onPrintSlip,
@@ -76,8 +84,18 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const [firstWeight, setFirstWeight] = useState<string>('');
   const [firstWeightTime, setFirstWeightTime] = useState<string>('');
   const [secondWeight, setSecondWeight] = useState<string>('');
-  const [fee, setFee] = useState<string>(String(settings.defaultFee));
+  const [secondWeightTime, setSecondWeightTime] = useState<string>('');
+  const [fee, setFee] = useState<string>('0');
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
+  const [activeTicketMeta, setActiveTicketMeta] = useState<{
+    createdAt: string;
+    createdByRole: UserRole;
+    reprintCount: number;
+    clientId?: string;
+    dateStr: string;
+    isoDate: string;
+  } | null>(null);
   const [activeSerialNo, setActiveSerialNo] = useState<number | string>(nextSerialNo);
   const [formError, setFormError] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string>('');
@@ -99,18 +117,58 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Keep serial & default fee synced when not editing a recalled pending vehicle
+  // Keep serial synced when not editing a recalled pending or completed slip
   useEffect(() => {
-    if (!activePendingId) {
+    if (!activePendingId && !activeTicketId) {
       setActiveSerialNo(nextSerialNo);
     }
-  }, [nextSerialNo, activePendingId]);
+  }, [nextSerialNo, activePendingId, activeTicketId]);
 
+  // Populate terminal when a slip is recalled from Recent Slips
   useEffect(() => {
-    if (!activePendingId && fee === '') {
-      setFee(String(settings.defaultFee));
+    if (!recalledSlip) return;
+    if (recalledSlip.kind === 'pending') {
+      const p = recalledSlip.pending;
+      setActivePendingId(p.id);
+      setActiveTicketId(null);
+      setActiveTicketMeta(null);
+      setActiveSerialNo(p.serialNo);
+      setVehicleNumber(p.vehicleNumber);
+      setCustomerName(p.customerName);
+      setProductName(p.productName);
+      setFirstWeight(p.firstWeight > 0 ? String(p.firstWeight) : '');
+      setFirstWeightTime(p.firstWeightTime || p.timeStr);
+      setSecondWeight('');
+      setSecondWeightTime('');
+      setFee(String(Number.isFinite(p.fee) ? p.fee : 0));
+      setFormError('');
+      setStatusMessage(`Recalled pending slip #${p.serialNo} (${p.vehicleNumber}). Add 2nd weight or edit and print.`);
+    } else {
+      const t = recalledSlip.ticket;
+      setActivePendingId(null);
+      setActiveTicketId(t.id);
+      setActiveTicketMeta({
+        createdAt: t.createdAt,
+        createdByRole: t.createdByRole,
+        reprintCount: t.reprintCount ?? 0,
+        clientId: t.clientId,
+        dateStr: t.dateStr,
+        isoDate: t.isoDate,
+      });
+      setActiveSerialNo(t.serialNo);
+      setVehicleNumber(t.vehicleNumber);
+      setCustomerName(t.customerName);
+      setProductName(t.productName);
+      setFirstWeight(t.firstWeight > 0 ? String(t.firstWeight) : '');
+      setFirstWeightTime(t.firstWeight > 0 ? t.firstWeightTime || t.timeStr : '');
+      setSecondWeight(t.secondWeight > 0 ? String(t.secondWeight) : '');
+      setSecondWeightTime(t.secondWeight > 0 ? t.secondWeightTime || t.timeStr : '');
+      setFee(String(Number.isFinite(t.fee) ? t.fee : 0));
+      setFormError('');
+      setStatusMessage(`Recalled slip #${t.serialNo} (${t.vehicleNumber}). Update weights or details and reprint.`);
     }
-  }, [settings.defaultFee, activePendingId, fee]);
+    onClearRecalledSlip?.();
+  }, [recalledSlip, onClearRecalledSlip]);
 
   // Simulated weighbridge scale stream
   useEffect(() => {
@@ -200,12 +258,17 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     }
   };
 
-  const w1 = Number.parseFloat(firstWeight) || 0;
-  const w2 = Number.parseFloat(secondWeight) || 0;
-  const netWeight = calculateNetWeight(w1, w2);
-  const maunds40 = calculateMaunds40(netWeight);
-  const maunds37324 = calculateMaunds37324(netWeight);
-  const feeAmount = Number.parseFloat(fee) || 0;
+  const w1 = Math.max(0, Number.parseFloat(firstWeight) || 0);
+  const w2 = Math.max(0, Number.parseFloat(secondWeight) || 0);
+  const hasFirstWeight = w1 > 0;
+  const hasSecondWeight = w2 > 0;
+  const hasAnyWeight = hasFirstWeight || hasSecondWeight;
+  const hasBothWeights = hasFirstWeight && hasSecondWeight;
+  const netWeight = hasBothWeights ? calculateNetWeight(w1, w2) : 0;
+  const maunds40 = hasBothWeights ? calculateMaunds40(netWeight) : '—';
+  const maunds37324 = hasBothWeights ? calculateMaunds37324(netWeight) : '—';
+  const parsedFee = Number.parseFloat(fee);
+  const feeAmount = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 0;
 
   const currentTimeStr = formatTicketTime(liveClock);
   const previewSlipData: ReceiptSlipData = {
@@ -213,13 +276,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     vehicleNumber: vehicleNumber.trim().toUpperCase() || 'AHK1234',
     customerName: customerName.trim() || '—',
     productName: productName.trim() || '—',
-    firstWeight: w1,
-    secondWeight: w2,
-    fee: feeAmount,
-    dateStr: formatTicketDate(liveClock),
+    firstWeight: hasFirstWeight ? Math.round(w1) : 0,
+    secondWeight: hasSecondWeight ? Math.round(w2) : 0,
+    fee: Math.round(feeAmount),
+    dateStr: activeTicketMeta?.dateStr || formatTicketDate(liveClock),
     timeStr: currentTimeStr,
-    firstWeightTime: firstWeightTime || currentTimeStr,
-    secondWeightTime: currentTimeStr,
+    firstWeightTime: hasFirstWeight ? firstWeightTime || currentTimeStr : '',
+    secondWeightTime: hasSecondWeight ? secondWeightTime || currentTimeStr : '',
   };
 
   const executeSlipPrint = async () => {
@@ -240,8 +303,11 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     setFirstWeight('');
     setFirstWeightTime('');
     setSecondWeight('');
-    setFee(String(settings.defaultFee));
+    setSecondWeightTime('');
+    setFee('0');
     setActivePendingId(null);
+    setActiveTicketId(null);
+    setActiveTicketMeta(null);
     setActiveSerialNo(nextSerialNo);
     setFormError('');
     setStatusMessage('');
@@ -249,6 +315,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
 
   const handleRecallPending = (pending: PendingVehicle) => {
     setActivePendingId(pending.id);
+    setActiveTicketId(null);
+    setActiveTicketMeta(null);
     setActiveSerialNo(pending.serialNo);
     setVehicleNumber(pending.vehicleNumber);
     setCustomerName(pending.customerName);
@@ -256,7 +324,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     setFirstWeight(String(pending.firstWeight));
     setFirstWeightTime(pending.firstWeightTime || pending.timeStr);
     setSecondWeight('');
-    setFee(String(pending.fee));
+    setSecondWeightTime('');
+    setFee(String(Number.isFinite(pending.fee) ? pending.fee : 0));
     setFormError('');
     setStatusMessage(`Recalled pending vehicle ${pending.vehicleNumber} (S.No #${pending.serialNo}).`);
   };
@@ -268,7 +337,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       setFormError('Vehicle number (گاڑی نمبر) is required.');
       return;
     }
-    if (!firstWeight || w1 <= 0) {
+    if (!hasFirstWeight) {
       setFormError('Enter or capture a valid 1st Weight (پہلا وزن) greater than 0.');
       return;
     }
@@ -297,7 +366,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       customerName: customerName.trim() || 'Cash Party',
       productName: productName.trim() || 'General Cargo',
       firstWeight: Math.round(w1),
-      fee: Math.round(feeAmount || settings.defaultFee),
+      fee: Math.round(feeAmount),
       dateStr: formatTicketDate(stamp),
       timeStr: formatTicketTime(stamp),
       firstWeightTime: recordedTime,
@@ -321,52 +390,107 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       setFormError('Vehicle number (گاڑی نمبر) is required.');
       return;
     }
-    if (w1 <= 0 || w2 <= 0) {
-      setFormError('Both 1st Weight and 2nd Weight must be greater than 0 to complete the ticket.');
+    if (!hasAnyWeight) {
+      setFormError('Enter or capture at least 1st Weight or 2nd Weight greater than 0.');
       return;
     }
 
     const stamp = new Date();
-    const secondTime = formatTicketTime(stamp);
-    const firstTime = firstWeightTime || secondTime;
-    const computedNet = calculateNetWeight(w1, w2);
+    const nowTime = formatTicketTime(stamp);
     const offlineMode =
       (typeof navigator !== 'undefined' && !navigator.onLine) ||
       isOnline === false ||
       typeof activeSerialNo === 'string';
-    const assignedSerial = activePendingId
-      ? activeSerialNo
-      : offlineMode && typeof activeSerialNo === 'number'
-      ? `OFF-${activeSerialNo}`
-      : activeSerialNo;
-    const clientId = `client-${Date.now().toString(36)}-${Math.random()
-      .toString(36)
-      .slice(2, 6)}`;
+    const assignedSerial =
+      activePendingId || activeTicketId
+        ? activeSerialNo
+        : offlineMode && typeof activeSerialNo === 'number'
+        ? `OFF-${activeSerialNo}`
+        : activeSerialNo;
+    const clientId =
+      activeTicketMeta?.clientId ??
+      `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // Case (a): 1st Weight only on a new or pending vehicle -> save to Pending Queue AND print/PDF immediately
+    if (hasFirstWeight && !hasSecondWeight && !activeTicketId) {
+      const recordedFirstTime = firstWeightTime || nowTime;
+      const pendingItem: PendingVehicle = {
+        id: activePendingId ?? `pending-${Date.now()}`,
+        serialNo: assignedSerial,
+        isOfflineSerial: typeof assignedSerial === 'string' || offlineMode,
+        clientId,
+        vehicleNumber: vehicleNumber.trim().toUpperCase(),
+        customerName: customerName.trim() || 'Cash Party',
+        productName: productName.trim() || 'General Cargo',
+        firstWeight: Math.round(w1),
+        fee: Math.round(feeAmount),
+        dateStr: formatTicketDate(stamp),
+        timeStr: nowTime,
+        firstWeightTime: recordedFirstTime,
+        isoDate: formatIsoDate(stamp),
+        createdAt: stamp.toISOString(),
+        createdByRole: role,
+        syncStatus: 'pending',
+      };
+
+      onSavePending(pendingItem);
+
+      const slipPayload: ReceiptSlipData = {
+        serialNo: pendingItem.serialNo,
+        vehicleNumber: pendingItem.vehicleNumber,
+        customerName: pendingItem.customerName,
+        productName: pendingItem.productName,
+        firstWeight: pendingItem.firstWeight,
+        secondWeight: 0,
+        fee: pendingItem.fee,
+        dateStr: pendingItem.dateStr,
+        timeStr: pendingItem.timeStr,
+        firstWeightTime: pendingItem.firstWeightTime,
+        secondWeightTime: '',
+      };
+
+      if (outputMode === 'pdf') {
+        onSavePdf(slipPayload);
+      } else {
+        onPrintSlip(slipPayload, undefined, executeSlipPrint);
+      }
+
+      handleClearForm();
+      setStatusMessage(
+        `Saved 1st weight slip S.No #${pendingItem.serialNo} (${pendingItem.vehicleNumber} — ${pendingItem.firstWeight.toLocaleString()} Kg)${outputMode === 'pdf' ? ' (PDF saved)' : ''}.`
+      );
+      return;
+    }
+
+    // Case (b): 2nd Weight only, Case (c): Both 1st & 2nd Weights, or updating a recalled ticket
+    const resolvedFirstTime = hasFirstWeight ? firstWeightTime || nowTime : '';
+    const resolvedSecondTime = hasSecondWeight ? secondWeightTime || nowTime : '';
+    const computedNet = hasBothWeights ? calculateNetWeight(w1, w2) : 0;
 
     const ticket: TicketRecord = {
-      id: `ticket-${Date.now()}`,
+      id: activeTicketId ?? `ticket-${Date.now()}`,
       serialNo: assignedSerial,
       isOfflineSerial: typeof assignedSerial === 'string' || offlineMode,
       clientId,
       vehicleNumber: vehicleNumber.trim().toUpperCase(),
       customerName: customerName.trim() || 'Cash Party',
       productName: productName.trim() || 'General Cargo',
-      firstWeight: Math.round(w1),
-      secondWeight: Math.round(w2),
+      firstWeight: hasFirstWeight ? Math.round(w1) : 0,
+      secondWeight: hasSecondWeight ? Math.round(w2) : 0,
       netWeight: computedNet,
-      maunds40: calculateMaunds40(computedNet),
-      maunds37324: calculateMaunds37324(computedNet),
-      fee: Math.round(feeAmount || settings.defaultFee),
-      dateStr: formatTicketDate(stamp),
-      timeStr: secondTime,
-      firstWeightTime: firstTime,
-      secondWeightTime: secondTime,
-      isoDate: formatIsoDate(stamp),
-      createdAt: stamp.toISOString(),
+      maunds40: hasBothWeights ? calculateMaunds40(computedNet) : '0.00',
+      maunds37324: hasBothWeights ? calculateMaunds37324(computedNet) : '0.00',
+      fee: Math.round(feeAmount),
+      dateStr: activeTicketMeta?.dateStr || formatTicketDate(stamp),
+      timeStr: nowTime,
+      firstWeightTime: resolvedFirstTime,
+      secondWeightTime: resolvedSecondTime,
+      isoDate: activeTicketMeta?.isoDate || formatIsoDate(stamp),
+      createdAt: activeTicketMeta?.createdAt ?? stamp.toISOString(),
       updatedAt: stamp.toISOString(),
-      createdByRole: role,
+      createdByRole: activeTicketMeta?.createdByRole ?? role,
       syncStatus: 'pending',
-      reprintCount: 0,
+      reprintCount: activeTicketMeta?.reprintCount ?? 0,
     };
 
     onCompleteTicket(ticket, activePendingId ?? undefined);
@@ -391,8 +515,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     }
 
     handleClearForm();
+    const summaryLabel = hasBothWeights
+      ? `Net ${ticket.netWeight.toLocaleString()} Kg`
+      : hasSecondWeight
+      ? `2nd Weight ${ticket.secondWeight.toLocaleString()} Kg`
+      : `1st Weight ${ticket.firstWeight.toLocaleString()} Kg`;
     setStatusMessage(
-      `Completed S.No #${ticket.serialNo} (${ticket.vehicleNumber}) — Net ${ticket.netWeight.toLocaleString()} Kg${outputMode === 'pdf' ? ' (PDF saved)' : ''}.`
+      `${activeTicketId ? 'Updated' : 'Saved'} S.No #${ticket.serialNo} (${ticket.vehicleNumber}) — ${summaryLabel}${outputMode === 'pdf' ? ' (PDF saved)' : ''}.`
     );
   };
 
@@ -512,10 +641,15 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Weighing Entry {activePendingId ? `(Recalled S.No #${activeSerialNo})` : `(Next S.No #${activeSerialNo})`}
+                  Weighing Entry{' '}
+                  {activeTicketId
+                    ? `(Editing S.No #${activeSerialNo})`
+                    : activePendingId
+                    ? `(Recalled S.No #${activeSerialNo})`
+                    : `(Next S.No #${activeSerialNo})`}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Record 1st weight for inbound vehicles or complete 2nd weight to print slip
+                  Enter 1st weight, 2nd weight, or both — save &amp; print immediately anytime
                 </p>
               </div>
               <button
@@ -552,7 +686,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                   type="number"
                   min={0}
                   value={fee}
-                  onChange={(e) => setFee(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '' || Number(val) >= 0) {
+                      setFee(val);
+                    }
+                  }}
+                  placeholder="0"
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
@@ -601,8 +741,10 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     onChange={(e) => {
                       const val = e.target.value;
                       setFirstWeight(val);
-                      if (val && !firstWeightTime) {
+                      if (val && Number(val) > 0 && !firstWeightTime) {
                         setFirstWeightTime(formatTicketTime(new Date()));
+                      } else if (!val || Number(val) <= 0) {
+                        setFirstWeightTime('');
                       }
                     }}
                     placeholder="0"
@@ -634,13 +776,24 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     type="number"
                     min={0}
                     value={secondWeight}
-                    onChange={(e) => setSecondWeight(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSecondWeight(val);
+                      if (val && Number(val) > 0 && !secondWeightTime) {
+                        setSecondWeightTime(formatTicketTime(new Date()));
+                      } else if (!val || Number(val) <= 0) {
+                        setSecondWeightTime('');
+                      }
+                    }}
                     placeholder="0"
                     className="w-full px-3 py-2 text-sm font-mono font-semibold border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                   <button
                     type="button"
-                    onClick={() => setSecondWeight(String(liveWeight))}
+                    onClick={() => {
+                      setSecondWeight(String(liveWeight));
+                      setSecondWeightTime(formatTicketTime(new Date()));
+                    }}
                     aria-label="Capture 2nd Weight"
                     title="Capture live scale weight into 2nd Weight"
                     className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
@@ -657,7 +810,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               <div>
                 <div className="text-[11px] font-medium text-slate-500">صافی وزن · Net Weight</div>
                 <div data-testid="computed-net-weight" className="font-mono text-lg font-bold text-slate-900 tabular-nums">
-                  {netWeight.toLocaleString()} <span className="text-xs font-normal text-slate-500">Kg</span>
+                  {hasBothWeights ? (
+                    <>
+                      {netWeight.toLocaleString()} <span className="text-xs font-normal text-slate-500">Kg</span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </div>
               </div>
               <div>
@@ -688,14 +847,16 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
             )}
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handleSaveFirstWeight}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save 1st Weight</span>
-              </button>
+              {!activeTicketId && (
+                <button
+                  type="button"
+                  onClick={handleSaveFirstWeight}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Save 1st Weight</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -703,7 +864,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                 className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 border border-slate-900 bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4" />
-                <span>Complete & Save PDF</span>
+                <span>{activeTicketId ? 'Update & PDF' : 'Save & PDF'}</span>
               </button>
 
               <button
@@ -712,7 +873,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                 className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
               >
                 <Printer className="w-4 h-4" />
-                <span>Complete & Print</span>
+                <span>
+                  {activeTicketId
+                    ? 'Update & Print'
+                    : hasBothWeights
+                    ? 'Complete & Print'
+                    : 'Save & Print'}
+                </span>
               </button>
             </div>
           </section>
