@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BarChart3,
+  Calendar,
+  Clock,
   Download,
   Edit3,
   FileDown,
@@ -64,6 +67,120 @@ interface EditorState {
   isoDate: string;
 }
 
+type AnalyticsTab = 'hour' | 'date' | 'month';
+type AnalyticsBarMetric = 'revenue' | 'weight' | 'slips';
+
+interface SalesBucket {
+  key: string;
+  label: string;
+  subLabel?: string;
+  slipCount: number;
+  totalRevenue: number;
+  totalNetWeight: number;
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function getLastDayOfMonth(ym: string): string {
+  const match = ym.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return '';
+  const year = Number.parseInt(match[1], 10);
+  const month = Number.parseInt(match[2], 10);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return '';
+  const lastDay = new Date(year, month, 0).getDate();
+  return `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`;
+}
+
+function normalizeTicketIsoDate(t: TicketRecord): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t.isoDate ?? '')) {
+    return t.isoDate;
+  }
+  const slashMatch = (t.dateStr ?? '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (slashMatch) {
+    const mm = slashMatch[1].padStart(2, '0');
+    const dd = slashMatch[2].padStart(2, '0');
+    return `${slashMatch[3]}-${mm}-${dd}`;
+  }
+  const parsed = new Date(t.createdAt || t.updatedAt || '');
+  if (!Number.isNaN(parsed.getTime())) {
+    return formatIsoDate(parsed);
+  }
+  return '';
+}
+
+function parseTicketHour24(t: TicketRecord): number | null {
+  const candidates = [t.secondWeightTime, t.timeStr, t.firstWeightTime];
+  for (const candidate of candidates) {
+    const raw = (candidate ?? '').trim();
+    if (!raw) continue;
+
+    const match12 = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+    if (match12) {
+      let hour = Number.parseInt(match12[1], 10);
+      const period = match12[3].toUpperCase();
+      if (hour >= 1 && hour <= 12) {
+        if (period === 'AM') {
+          hour = hour === 12 ? 0 : hour;
+        } else {
+          hour = hour === 12 ? 12 : hour + 12;
+        }
+        return hour;
+      }
+    }
+
+    const match24 = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (match24) {
+      const hour = Number.parseInt(match24[1], 10);
+      if (hour >= 0 && hour <= 23) {
+        return hour;
+      }
+    }
+  }
+
+  const fallbackDate = new Date(t.updatedAt || t.createdAt || '');
+  if (!Number.isNaN(fallbackDate.getTime())) {
+    const pktDate = new Date(fallbackDate.getTime() + 5 * 60 * 60 * 1000);
+    return pktDate.getUTCHours();
+  }
+  return null;
+}
+
+function formatHourSlot(hour24: number): string {
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 || 12;
+  return `${String(hour12).padStart(2, '0')}:00 ${period}`;
+}
+
+function formatDisplayIsoDate(iso: string): { primary: string; secondary: string } {
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return { primary: iso, secondary: '' };
+  const year = Number.parseInt(match[1], 10);
+  const monthIdx = Number.parseInt(match[2], 10) - 1;
+  const day = Number.parseInt(match[3], 10);
+  const dt = new Date(year, monthIdx, day);
+  const weekday = WEEKDAY_SHORT[dt.getDay()] ?? '';
+  return {
+    primary: `${String(day).padStart(2, '0')} ${MONTH_SHORT[monthIdx] ?? match[2]} ${year}`,
+    secondary: `${weekday} · ${match[2]}/${match[3]}/${year}`,
+  };
+}
+
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   role,
   tickets,
@@ -86,6 +203,147 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<TicketRecord | null>(null);
   const [isDeletingTicket, setIsDeletingTicket] = useState(false);
 
+  const todayIso = formatIsoDate(new Date());
+  const currentMonth = todayIso.slice(0, 7);
+  const currentYear = todayIso.slice(0, 4);
+
+  const [analyticsTab, setAnalyticsTab] = useState<AnalyticsTab>('hour');
+  const [analyticsDate, setAnalyticsDate] = useState<string>(todayIso);
+  const [analyticsMonth, setAnalyticsMonth] = useState<string>(currentMonth);
+  const [analyticsRangeFrom, setAnalyticsRangeFrom] = useState<string>(`${currentMonth}-01`);
+  const [analyticsRangeTo, setAnalyticsRangeTo] = useState<string>(() =>
+    getLastDayOfMonth(currentMonth)
+  );
+  const [analyticsYear, setAnalyticsYear] = useState<string>(currentYear);
+  const [barMetric, setBarMetric] = useState<AnalyticsBarMetric>('revenue');
+
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<string>([currentYear]);
+    for (const t of tickets) {
+      const iso = normalizeTicketIsoDate(t);
+      if (/^\d{4}/.test(iso)) {
+        yearSet.add(iso.slice(0, 4));
+      }
+    }
+    return Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+  }, [tickets, currentYear]);
+
+  const hourlyBuckets = useMemo<SalesBucket[]>(() => {
+    const map = new Map<number, { slipCount: number; totalRevenue: number; totalNetWeight: number }>();
+    for (const t of tickets) {
+      if (normalizeTicketIsoDate(t) !== analyticsDate) continue;
+      const hour = parseTicketHour24(t);
+      if (hour === null) continue;
+      const prev = map.get(hour) ?? { slipCount: 0, totalRevenue: 0, totalNetWeight: 0 };
+      prev.slipCount += 1;
+      prev.totalRevenue += Number.isFinite(t.fee) ? t.fee : 0;
+      prev.totalNetWeight += Number.isFinite(t.netWeight) ? t.netWeight : 0;
+      map.set(hour, prev);
+    }
+
+    return Array.from(map.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([hour, agg]) => ({
+        key: String(hour).padStart(2, '0'),
+        label: formatHourSlot(hour),
+        subLabel: `${String(hour).padStart(2, '0')}:00–${String(hour).padStart(2, '0')}:59`,
+        slipCount: agg.slipCount,
+        totalRevenue: Math.round(agg.totalRevenue),
+        totalNetWeight: Math.round(agg.totalNetWeight),
+      }));
+  }, [tickets, analyticsDate]);
+
+  const dailyBuckets = useMemo<SalesBucket[]>(() => {
+    const map = new Map<string, { slipCount: number; totalRevenue: number; totalNetWeight: number }>();
+    for (const t of tickets) {
+      const iso = normalizeTicketIsoDate(t);
+      if (!iso) continue;
+      if (analyticsRangeFrom && iso < analyticsRangeFrom) continue;
+      if (analyticsRangeTo && iso > analyticsRangeTo) continue;
+      const prev = map.get(iso) ?? { slipCount: 0, totalRevenue: 0, totalNetWeight: 0 };
+      prev.slipCount += 1;
+      prev.totalRevenue += Number.isFinite(t.fee) ? t.fee : 0;
+      prev.totalNetWeight += Number.isFinite(t.netWeight) ? t.netWeight : 0;
+      map.set(iso, prev);
+    }
+
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([iso, agg]) => {
+        const display = formatDisplayIsoDate(iso);
+        return {
+          key: iso,
+          label: display.primary,
+          subLabel: display.secondary,
+          slipCount: agg.slipCount,
+          totalRevenue: Math.round(agg.totalRevenue),
+          totalNetWeight: Math.round(agg.totalNetWeight),
+        };
+      });
+  }, [tickets, analyticsRangeFrom, analyticsRangeTo]);
+
+  const monthlyBuckets = useMemo<SalesBucket[]>(() => {
+    const map = new Map<number, { slipCount: number; totalRevenue: number; totalNetWeight: number }>();
+    for (let m = 0; m < 12; m += 1) {
+      map.set(m, { slipCount: 0, totalRevenue: 0, totalNetWeight: 0 });
+    }
+    const yearPrefix = `${analyticsYear}-`;
+    for (const t of tickets) {
+      const iso = normalizeTicketIsoDate(t);
+      if (!iso.startsWith(yearPrefix)) continue;
+      const monthIdx = Number.parseInt(iso.slice(5, 7), 10) - 1;
+      if (monthIdx < 0 || monthIdx > 11) continue;
+      const prev = map.get(monthIdx)!;
+      prev.slipCount += 1;
+      prev.totalRevenue += Number.isFinite(t.fee) ? t.fee : 0;
+      prev.totalNetWeight += Number.isFinite(t.netWeight) ? t.netWeight : 0;
+    }
+
+    return Array.from(map.entries()).map(([monthIdx, agg]) => ({
+      key: `${analyticsYear}-${String(monthIdx + 1).padStart(2, '0')}`,
+      label: MONTH_NAMES[monthIdx],
+      subLabel: `${MONTH_SHORT[monthIdx]} ${analyticsYear}`,
+      slipCount: agg.slipCount,
+      totalRevenue: Math.round(agg.totalRevenue),
+      totalNetWeight: Math.round(agg.totalNetWeight),
+    }));
+  }, [tickets, analyticsYear]);
+
+  const activeBuckets =
+    analyticsTab === 'hour'
+      ? hourlyBuckets
+      : analyticsTab === 'date'
+      ? dailyBuckets
+      : monthlyBuckets;
+
+  const analyticsTotals = useMemo(
+    () =>
+      activeBuckets.reduce(
+        (acc, b) => {
+          acc.slipCount += b.slipCount;
+          acc.totalRevenue += b.totalRevenue;
+          acc.totalNetWeight += b.totalNetWeight;
+          return acc;
+        },
+        { slipCount: 0, totalRevenue: 0, totalNetWeight: 0 }
+      ),
+    [activeBuckets]
+  );
+
+  const maxBarValue = useMemo(() => {
+    let maxVal = 0;
+    for (const b of activeBuckets) {
+      const v =
+        barMetric === 'revenue'
+          ? b.totalRevenue
+          : barMetric === 'weight'
+          ? b.totalNetWeight
+          : b.slipCount;
+      if (v > maxVal) maxVal = v;
+    }
+    return maxVal > 0 ? maxVal : 1;
+  }, [activeBuckets, barMetric]);
+
   if (!settings.licenseActive && role !== 'super_admin') {
     return (
       <div className="max-w-2xl mx-auto my-12 bg-white border border-red-200 rounded-xl p-8 text-center">
@@ -102,7 +360,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const filtered = filterTickets(sorted, search, dateFrom, dateTo);
   const stats = computeLedgerStats(tickets);
   const filteredStats = computeLedgerStats(filtered);
-  const todayIso = formatIsoDate(new Date());
   const todayClosing = computeDailyClosingSummary(tickets, todayIso);
 
   const openAddModal = () => {
@@ -290,6 +547,425 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
           <div className="mt-1 text-xs text-slate-500 tabular-nums">
             {filteredStats.totalSlips} matching records
+          </div>
+        </div>
+      </section>
+
+      {/* Sales Analytics (سیلز رپورٹ) */}
+      <section
+        aria-label="Sales Analytics"
+        className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+      >
+        {/* Header & 3 Switchable Tabs */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                <BarChart3 className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <span>Sales Analytics</span>
+                  <span className="font-urdu text-sm font-bold text-slate-600 leading-[1.8]" dir="rtl">
+                    (سیلز رپورٹ)
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Live offline &amp; cloud-synced breakdown of completed slips, net weight, and revenue
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Sales Analytics Granularity"
+            className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg self-start lg:self-auto"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'hour'}
+              onClick={() => setAnalyticsTab('hour')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+                analyticsTab === 'hour'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>By Hour</span>
+              <span className="font-urdu text-[11px] leading-[1.6]" dir="rtl">
+                فی گھنٹہ
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'date'}
+              onClick={() => setAnalyticsTab('date')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+                analyticsTab === 'date'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>By Date</span>
+              <span className="font-urdu text-[11px] leading-[1.6]" dir="rtl">
+                روزانہ
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsTab === 'month'}
+              onClick={() => setAnalyticsTab('month')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+                analyticsTab === 'month'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>By Month</span>
+              <span className="font-urdu text-[11px] leading-[1.6]" dir="rtl">
+                ماہانہ
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Contextual Filter Row + Visual Metric Selector */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {analyticsTab === 'hour' && (
+              <>
+                <label htmlFor="analytics-hour-date" className="text-xs font-semibold text-slate-700">
+                  Date:
+                </label>
+                <input
+                  id="analytics-hour-date"
+                  type="date"
+                  value={analyticsDate}
+                  onChange={(e) => setAnalyticsDate(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+                {analyticsDate !== todayIso && (
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsDate(todayIso)}
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
+                  >
+                    Today
+                  </button>
+                )}
+              </>
+            )}
+
+            {analyticsTab === 'date' && (
+              <>
+                <label htmlFor="analytics-month-filter" className="text-xs font-semibold text-slate-700">
+                  Month:
+                </label>
+                <input
+                  id="analytics-month-filter"
+                  type="month"
+                  value={analyticsMonth}
+                  onChange={(e) => {
+                    const nextMonth = e.target.value;
+                    setAnalyticsMonth(nextMonth);
+                    if (nextMonth) {
+                      setAnalyticsRangeFrom(`${nextMonth}-01`);
+                      setAnalyticsRangeTo(getLastDayOfMonth(nextMonth));
+                    }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+                <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                  |
+                </span>
+                <label htmlFor="analytics-range-from" className="text-xs font-medium text-slate-600">
+                  From
+                </label>
+                <input
+                  id="analytics-range-from"
+                  type="date"
+                  value={analyticsRangeFrom}
+                  onChange={(e) => {
+                    setAnalyticsRangeFrom(e.target.value);
+                    if (e.target.value) setAnalyticsMonth('');
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+                <label htmlFor="analytics-range-to" className="text-xs font-medium text-slate-600">
+                  To
+                </label>
+                <input
+                  id="analytics-range-to"
+                  type="date"
+                  value={analyticsRangeTo}
+                  onChange={(e) => {
+                    setAnalyticsRangeTo(e.target.value);
+                    if (e.target.value) setAnalyticsMonth('');
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+                {(analyticsMonth !== currentMonth ||
+                  analyticsRangeFrom !== `${currentMonth}-01` ||
+                  analyticsRangeTo !== getLastDayOfMonth(currentMonth)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnalyticsMonth(currentMonth);
+                      setAnalyticsRangeFrom(`${currentMonth}-01`);
+                      setAnalyticsRangeTo(getLastDayOfMonth(currentMonth));
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
+                  >
+                    Current Month
+                  </button>
+                )}
+              </>
+            )}
+
+            {analyticsTab === 'month' && (
+              <>
+                <label htmlFor="analytics-year-select" className="text-xs font-semibold text-slate-700">
+                  Year:
+                </label>
+                <select
+                  id="analytics-year-select"
+                  value={analyticsYear}
+                  onChange={(e) => setAnalyticsYear(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs font-mono font-semibold border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                >
+                  {availableYears.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+                {analyticsYear !== currentYear && (
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsYear(currentYear)}
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
+                  >
+                    Current Year
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-slate-500 font-medium mr-1">Bar Metric:</span>
+            {(
+              [
+                { id: 'revenue', label: 'Revenue (Rs)' },
+                { id: 'weight', label: 'Net Weight (Kg)' },
+                { id: 'slips', label: 'Slips' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setBarMetric(opt.id)}
+                className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap ${
+                  barMetric === opt.id
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Summary Table + Tailwind Horizontal Bar Visuals */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          {/* Clean Summary Table */}
+          <div className="xl:col-span-7 overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2 px-3">
+                    {analyticsTab === 'hour'
+                      ? 'Hour Slot'
+                      : analyticsTab === 'date'
+                      ? 'Date'
+                      : 'Month'}
+                  </th>
+                  <th className="py-2 px-3 text-right">Slips</th>
+                  <th className="py-2 px-3 text-right">Net Weight (Kg)</th>
+                  <th className="py-2 px-3 text-right">Revenue (Rs)</th>
+                  <th className="py-2 px-3 text-right">Share</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {activeBuckets.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-500">
+                      {analyticsTab === 'hour'
+                        ? `No completed slips found for ${analyticsDate}.`
+                        : 'No completed slips match the selected date range.'}
+                    </td>
+                  </tr>
+                ) : (
+                  activeBuckets.map((bucket) => {
+                    const revenueShare =
+                      analyticsTotals.totalRevenue > 0
+                        ? Math.round((bucket.totalRevenue / analyticsTotals.totalRevenue) * 100)
+                        : 0;
+                    const isMuted = bucket.slipCount === 0;
+                    return (
+                      <tr
+                        key={bucket.key}
+                        className={isMuted ? 'text-slate-400 bg-slate-50/40' : 'hover:bg-slate-50'}
+                      >
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          <span
+                            className={`font-semibold ${
+                              isMuted ? 'text-slate-400' : 'text-slate-900'
+                            }`}
+                          >
+                            {bucket.label}
+                          </span>
+                          {bucket.subLabel && (
+                            <span className="ml-2 text-[10px] font-mono text-slate-400">
+                              {bucket.subLabel}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold">
+                          {bucket.slipCount.toLocaleString()}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {bucket.totalNetWeight.toLocaleString()}
+                        </td>
+                        <td
+                          className={`py-2 px-3 text-right font-mono tabular-nums font-semibold ${
+                            isMuted ? 'text-slate-400' : 'text-slate-900'
+                          }`}
+                        >
+                          {bucket.totalRevenue.toLocaleString()}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-500">
+                          {revenueShare}%
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-900 text-white font-semibold border-t border-slate-200">
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    Total ({activeBuckets.filter((b) => b.slipCount > 0).length}{' '}
+                    {analyticsTab === 'hour'
+                      ? 'active hrs'
+                      : analyticsTab === 'date'
+                      ? 'active days'
+                      : 'active mos'}
+                    )
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {analyticsTotals.slipCount.toLocaleString()}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {analyticsTotals.totalNetWeight.toLocaleString()} Kg
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {analyticsTotals.totalRevenue.toLocaleString()} Rs
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {analyticsTotals.totalRevenue > 0 ? '100%' : '0%'}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {/* Tailwind Horizontal Progress / Bar Visuals */}
+          <div className="xl:col-span-5 border border-slate-200 rounded-lg p-3.5 bg-slate-50/60 space-y-2.5">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <span className="text-xs font-bold text-slate-800">
+                {barMetric === 'revenue'
+                  ? 'Revenue Distribution (Rs)'
+                  : barMetric === 'weight'
+                  ? 'Net Weight Distribution (Kg)'
+                  : 'Slip Volume Distribution'}
+              </span>
+              <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                Total:{' '}
+                {barMetric === 'revenue'
+                  ? `${analyticsTotals.totalRevenue.toLocaleString()} Rs`
+                  : barMetric === 'weight'
+                  ? `${analyticsTotals.totalNetWeight.toLocaleString()} Kg`
+                  : `${analyticsTotals.slipCount.toLocaleString()} slips`}
+              </span>
+            </div>
+
+            {activeBuckets.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-500">
+                No visual breakdown available for empty period.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {activeBuckets.map((bucket) => {
+                  const val =
+                    barMetric === 'revenue'
+                      ? bucket.totalRevenue
+                      : barMetric === 'weight'
+                      ? bucket.totalNetWeight
+                      : bucket.slipCount;
+                  const pct = val > 0 ? Math.max(3, Math.round((val / maxBarValue) * 100)) : 0;
+                  const valueLabel =
+                    barMetric === 'revenue'
+                      ? `${bucket.totalRevenue.toLocaleString()} Rs`
+                      : barMetric === 'weight'
+                      ? `${bucket.totalNetWeight.toLocaleString()} Kg`
+                      : `${bucket.slipCount} ${bucket.slipCount === 1 ? 'slip' : 'slips'}`;
+
+                  return (
+                    <div key={bucket.key} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span
+                          className={`font-medium truncate pr-2 ${
+                            val === 0 ? 'text-slate-400' : 'text-slate-700'
+                          }`}
+                        >
+                          {bucket.label}
+                        </span>
+                        <span
+                          className={`font-mono tabular-nums font-semibold shrink-0 ${
+                            val === 0 ? 'text-slate-400' : 'text-slate-900'
+                          }`}
+                        >
+                          {valueLabel}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full bg-slate-200/80 rounded-sm overflow-hidden">
+                        <div
+                          className={`h-full rounded-sm ${
+                            barMetric === 'revenue'
+                              ? 'bg-slate-900'
+                              : barMetric === 'weight'
+                              ? 'bg-emerald-600'
+                              : 'bg-sky-600'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </section>
