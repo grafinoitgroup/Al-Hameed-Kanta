@@ -1,9 +1,100 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const http = require('http');
+const fs = require('fs');
 const path = require('path');
 
-const LOCAL_INDEX_PATH = path.join(__dirname, '../dist/index.html');
+const LOCAL_SERVER_PORT = 41735;
+const LOCAL_SERVER_URL = `http://localhost:${LOCAL_SERVER_PORT}`;
+const DIST_DIR = path.join(__dirname, '../dist');
 const DEV_URL = 'http://localhost:5173';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.cjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8'
+};
+
+let staticServer = null;
+
+function startLocalStaticServer() {
+  if (staticServer) {
+    return Promise.resolve(LOCAL_SERVER_URL);
+  }
+
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const reqUrl = new URL(req.url || '/', LOCAL_SERVER_URL);
+        let relPath = decodeURIComponent(reqUrl.pathname || '/');
+        if (relPath === '/') {
+          relPath = '/index.html';
+        }
+
+        const safeRel = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
+        let filePath = path.join(DIST_DIR, safeRel);
+
+        if (!filePath.startsWith(DIST_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+          filePath = path.join(DIST_DIR, 'index.html');
+        }
+
+        const ext = path.extname(filePath).toLowerCase();
+        const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+
+        fs.readFile(filePath, (err, data) => {
+          if (err) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('Not Found');
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000'
+          });
+          res.end(data);
+        });
+      } catch {
+        const indexPath = path.join(DIST_DIR, 'index.html');
+        fs.readFile(indexPath, (err, data) => {
+          if (err) {
+            res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('Internal Server Error');
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(data);
+        });
+      }
+    });
+
+    server.once('error', (err) => {
+      if (err && err.code === 'EADDRINUSE') {
+        resolve(LOCAL_SERVER_URL);
+      } else {
+        reject(err);
+      }
+    });
+
+    server.listen(LOCAL_SERVER_PORT, '127.0.0.1', () => {
+      staticServer = server;
+      resolve(LOCAL_SERVER_URL);
+    });
+  });
+}
 
 function resolveElectronPageSize(paperSize) {
   switch (paperSize) {
@@ -20,6 +111,10 @@ function resolveElectronPageSize(paperSize) {
 }
 
 async function createWindow() {
+  if (app.isPackaged) {
+    await startLocalStaticServer();
+  }
+
   const win = new BrowserWindow({
     width: 1366,
     height: 850,
@@ -40,7 +135,7 @@ async function createWindow() {
 
   const reloadApp = () => {
     if (app.isPackaged) {
-      win.loadFile(LOCAL_INDEX_PATH);
+      win.loadURL(LOCAL_SERVER_URL);
     } else {
       win.webContents.reloadIgnoringCache();
     }
@@ -74,9 +169,9 @@ async function createWindow() {
     win.webContents.on('context-menu', (event) => {
       event.preventDefault();
     });
-    win.loadFile(LOCAL_INDEX_PATH);
+    await win.loadURL(LOCAL_SERVER_URL);
   } else {
-    win.loadURL(DEV_URL);
+    await win.loadURL(DEV_URL);
   }
 
   ipcMain.handle('get-printers', async () => {
@@ -101,6 +196,18 @@ async function createWindow() {
     win.webContents.print(printConfig, (ok) => res(ok));
   }));
 }
+
+app.on('will-quit', () => {
+  if (staticServer) {
+    try {
+      staticServer.close();
+    } catch {
+      // ignore
+    }
+    staticServer = null;
+  }
+});
+
 app.whenReady().then(async () => {
   await createWindow();
   if (app.isPackaged) {

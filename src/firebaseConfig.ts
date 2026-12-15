@@ -4,8 +4,6 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -23,9 +21,7 @@ export const app: FirebaseApp = initializeApp(firebaseConfig);
 function createFirestoreInstance(): Firestore {
   try {
     return initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
+      experimentalAutoDetectLongPolling: true,
     });
   } catch {
     return getFirestore(app);
