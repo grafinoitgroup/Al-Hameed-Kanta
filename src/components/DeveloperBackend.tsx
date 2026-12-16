@@ -24,6 +24,12 @@ import {
   validateBackupJson,
 } from '../utils/weighingMath';
 
+import {
+  DEFAULT_RECEIPT_LAYOUT,
+  loadReceiptLayoutPrefs,
+  normalizeReceiptLayoutPrefs,
+  saveReceiptLayoutPrefs,
+} from '../services/storage';
 import { firebaseConfig } from '../firebaseConfig';
 import {
   runSyncDiagnostics,
@@ -80,7 +86,18 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   onDeletePending,
   onBulkDeleteData,
 }) => {
-  const [form, setForm] = useState<StationSettings>(settings);
+  const [form, setForm] = useState<StationSettings>(() => {
+    const fallbackLayout = loadReceiptLayoutPrefs();
+    return {
+      ...settings,
+      ...normalizeReceiptLayoutPrefs({
+        receiptFontScale: settings.receiptFontScale ?? fallbackLayout.receiptFontScale,
+        receiptWidthMm: settings.receiptWidthMm ?? fallbackLayout.receiptWidthMm,
+        receiptHeightMm: settings.receiptHeightMm ?? fallbackLayout.receiptHeightMm,
+        receiptMarginMm: settings.receiptMarginMm ?? fallbackLayout.receiptMarginMm,
+      }),
+    };
+  });
   const [feedback, setFeedback] = useState('');
   const [restoreError, setRestoreError] = useState('');
   const [dataViewTab, setDataViewTab] = useState<'tickets' | 'pending'>('tickets');
@@ -105,12 +122,21 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateSettings({
-      ...form,
-      defaultFee: Number(form.defaultFee) || 400,
-      updatedAt: new Date().toISOString(),
+    const layout = saveReceiptLayoutPrefs({
+      receiptFontScale: form.receiptFontScale,
+      receiptWidthMm: form.receiptWidthMm,
+      receiptHeightMm: form.receiptHeightMm,
+      receiptMarginMm: form.receiptMarginMm,
     });
-    setFeedback('Station receipt settings & PINs saved.');
+    const nextSettings: StationSettings = {
+      ...form,
+      ...layout,
+      defaultFee: Number(form.defaultFee) || 0,
+      updatedAt: new Date().toISOString(),
+    };
+    setForm(nextSettings);
+    onUpdateSettings(nextSettings);
+    setFeedback('Station receipt settings, A5 layout & PINs saved.');
   };
 
   const handleDownloadJsonBackup = () => {
@@ -158,7 +184,10 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
       }
       onRestoreBackup(validated);
       if (validated.settings) {
-        setForm(validated.settings);
+        setForm({
+          ...validated.settings,
+          ...normalizeReceiptLayoutPrefs(validated.settings),
+        });
       }
       setFeedback(`Restored ${validated.tickets.length} tickets from backup.`);
     } catch {
@@ -236,9 +265,9 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Top Row: Sync & License Status + Backup Actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Sync Engine Card */}
         <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -297,7 +326,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
               onClick={() => {
                 onForceSync().catch(() => undefined);
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               <span>{isSyncing ? 'Syncing...' : 'Force Sync'}</span>
@@ -308,7 +337,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
               onClick={() => {
                 onPullFromCloud().catch(() => undefined);
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-lg transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-lg transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Pull Cloud</span>
@@ -320,7 +349,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
             onClick={() => {
               handleRunDiagnostics().catch(() => undefined);
             }}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-lg transition-colors"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold rounded-lg transition-colors"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>{isRunningDiag ? 'Running Self-Test...' : 'Test Offline/Online Sync'}</span>
@@ -440,8 +469,8 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
       </div>
 
       {/* Receipt Header, Operator, Capacity & PIN Configuration */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
           <div>
             <h2 className="text-base font-bold text-slate-900">
               Receipt Branding, Station Info & Role PINs
@@ -459,7 +488,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
         </div>
 
         <form onSubmit={handleSaveSettings} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <label htmlFor="cfg-title" className="block text-xs font-semibold text-slate-700 mb-1">
                 Kanta Title (Urdu)
@@ -585,7 +614,179 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Receipt Size, Font & A5 Margin Settings Card */}
+          <div className="border border-slate-200 bg-slate-50/70 rounded-xl p-4 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Receipt Size, Font &amp; A5 Margin Settings
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Tune receipt dimensions, Urdu/English text scale, and page margins for A5 or A4 printers.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    ...DEFAULT_RECEIPT_LAYOUT,
+                  }))
+                }
+                className="w-full sm:w-auto inline-flex items-center justify-center px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-slate-900 bg-white hover:bg-slate-900 hover:text-white text-slate-900 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Full A5 (210×148mm)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="cfg-font-scale" className="text-xs font-semibold text-slate-700">
+                    Font Size (%)
+                  </label>
+                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+                    {form.receiptFontScale ?? DEFAULT_RECEIPT_LAYOUT.receiptFontScale}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="cfg-font-scale"
+                    type="range"
+                    min={80}
+                    max={160}
+                    step={5}
+                    value={form.receiptFontScale ?? DEFAULT_RECEIPT_LAYOUT.receiptFontScale}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptFontScale: Number(e.target.value) })
+                    }
+                    className="flex-1 accent-slate-900"
+                  />
+                  <input
+                    aria-label="Font Size Percentage"
+                    type="number"
+                    min={80}
+                    max={160}
+                    value={form.receiptFontScale ?? DEFAULT_RECEIPT_LAYOUT.receiptFontScale}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptFontScale: Number(e.target.value) || 80 })
+                    }
+                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="cfg-width-mm" className="text-xs font-semibold text-slate-700">
+                    Receipt Width (mm)
+                  </label>
+                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+                    {form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}mm
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="cfg-width-mm"
+                    type="range"
+                    min={140}
+                    max={210}
+                    step={1}
+                    value={form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptWidthMm: Number(e.target.value) })
+                    }
+                    className="flex-1 accent-slate-900"
+                  />
+                  <input
+                    aria-label="Receipt Width in mm"
+                    type="number"
+                    min={140}
+                    max={210}
+                    value={form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptWidthMm: Number(e.target.value) || 140 })
+                    }
+                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="cfg-height-mm" className="text-xs font-semibold text-slate-700">
+                    Receipt Height (mm)
+                  </label>
+                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+                    {form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}mm
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="cfg-height-mm"
+                    type="range"
+                    min={95}
+                    max={148}
+                    step={1}
+                    value={form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptHeightMm: Number(e.target.value) })
+                    }
+                    className="flex-1 accent-slate-900"
+                  />
+                  <input
+                    aria-label="Receipt Height in mm"
+                    type="number"
+                    min={95}
+                    max={148}
+                    value={form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptHeightMm: Number(e.target.value) || 95 })
+                    }
+                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="cfg-margin-mm" className="text-xs font-semibold text-slate-700">
+                    Page Margin (mm)
+                  </label>
+                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+                    {form.receiptMarginMm ?? DEFAULT_RECEIPT_LAYOUT.receiptMarginMm}mm
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="cfg-margin-mm"
+                    type="range"
+                    min={0}
+                    max={20}
+                    step={1}
+                    value={form.receiptMarginMm ?? DEFAULT_RECEIPT_LAYOUT.receiptMarginMm}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptMarginMm: Number(e.target.value) })
+                    }
+                    className="flex-1 accent-slate-900"
+                  />
+                  <input
+                    aria-label="Page Margin in mm"
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={form.receiptMarginMm ?? DEFAULT_RECEIPT_LAYOUT.receiptMarginMm}
+                    onChange={(e) =>
+                      setForm({ ...form, receiptMarginMm: Number(e.target.value) || 0 })
+                    }
+                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label htmlFor="pin-operator" className="block text-xs font-semibold text-slate-700 mb-1">
                 Operator PIN
@@ -597,7 +798,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
                 onChange={(e) =>
                   setForm({ ...form, pins: { ...form.pins, operator: e.target.value } })
                 }
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[44px] sm:min-h-0 text-sm font-mono border border-slate-300 rounded-lg"
               />
             </div>
             <div>
@@ -611,7 +812,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
                 onChange={(e) =>
                   setForm({ ...form, pins: { ...form.pins, admin: e.target.value } })
                 }
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[44px] sm:min-h-0 text-sm font-mono border border-slate-300 rounded-lg"
               />
             </div>
             <div>
@@ -625,7 +826,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
                 onChange={(e) =>
                   setForm({ ...form, pins: { ...form.pins, super_admin: e.target.value } })
                 }
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[44px] sm:min-h-0 text-sm font-mono border border-slate-300 rounded-lg"
               />
             </div>
           </div>
@@ -633,7 +834,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
           <div className="flex justify-end">
             <button
               type="submit"
-              className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg"
+              className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg"
             >
               Save Configuration
             </button>
@@ -642,7 +843,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
       </section>
 
       {/* Super Admin Data Management & Deletion */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -671,13 +872,13 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
         </div>
 
         {/* Bulk Delete Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               disabled={tickets.length === 0 || isDeleting}
               onClick={() => setConfirmBulkScope('tickets')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete All Tickets</span>
@@ -686,7 +887,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
               type="button"
               disabled={pendingVehicles.length === 0 || isDeleting}
               onClick={() => setConfirmBulkScope('pending')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete All Pending</span>
@@ -695,7 +896,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
               type="button"
               disabled={auditLogs.length === 0 || isDeleting}
               onClick={() => setConfirmBulkScope('audit_logs')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-red-200 bg-white hover:bg-red-50 disabled:opacity-50 text-red-700 rounded-lg"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Clear Audit Logs</span>
@@ -704,7 +905,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
               type="button"
               disabled={(tickets.length === 0 && pendingVehicles.length === 0 && auditLogs.length === 0) || isDeleting}
               onClick={() => setConfirmBulkScope('all')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>Wipe All Data</span>
@@ -806,7 +1007,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
         </div>
 
         {/* Individual Record Delete Table */}
-        <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[300px]">
+        <div className="w-full overflow-x-auto border border-slate-200 rounded-lg max-h-[300px]">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
               <tr>
@@ -965,7 +1166,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
           </span>
         </div>
 
-        <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[340px]">
+        <div className="w-full overflow-x-auto border border-slate-200 rounded-lg max-h-[340px]">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
               <tr>

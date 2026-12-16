@@ -229,14 +229,32 @@ export function calculateNetWeight(firstWeight: number, secondWeight: number): n
   return Math.round(Math.abs(w1 - w2));
 }
 
+export function formatManKg(netWeightKg: number, unitKg: number): string {
+  if (
+    !Number.isFinite(netWeightKg) ||
+    netWeightKg <= 0 ||
+    !Number.isFinite(unitKg) ||
+    unitKg <= 0
+  ) {
+    return '0 Man 0 Kg';
+  }
+  let man = Math.floor(netWeightKg / unitKg);
+  let remKg = Math.round(netWeightKg - man * unitKg);
+  if (remKg >= unitKg) {
+    man += 1;
+    remKg = 0;
+  }
+  return `${man} Man ${remKg} Kg`;
+}
+
 export function calculateMaunds40(netWeight: number): string {
   const safeNet = Number.isFinite(netWeight) ? Math.max(0, netWeight) : 0;
-  return (safeNet / 40).toFixed(2);
+  return formatManKg(safeNet, 40);
 }
 
 export function calculateMaunds37324(netWeight: number): string {
   const safeNet = Number.isFinite(netWeight) ? Math.max(0, netWeight) : 0;
-  return (safeNet / 37.324).toFixed(2);
+  return formatManKg(safeNet, 37.324);
 }
 
 export function formatTicketDate(date: Date): string {

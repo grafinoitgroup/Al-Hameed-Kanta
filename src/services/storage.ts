@@ -27,6 +27,7 @@ const LS_KEYS = {
   AUDIT: 'alhameed_audit_v1',
   SETTINGS: 'alhameed_settings_v1',
   PRINTER_PREFS: 'alhameed_printer_prefs_v1',
+  RECEIPT_LAYOUT: 'alhameed_receipt_layout_v1',
   SESSION: 'alhameed_session_v1',
   SEEDED: 'alhameed_seeded_v1',
 };
@@ -34,6 +35,74 @@ const LS_KEYS = {
 export interface LocalPrinterPrefs {
   printerName: string;
   paperSize: PaperSizeOption;
+}
+
+export interface ReceiptLayoutPrefs {
+  receiptFontScale: number;
+  receiptWidthMm: number;
+  receiptHeightMm: number;
+  receiptMarginMm: number;
+}
+
+export const DEFAULT_RECEIPT_LAYOUT: ReceiptLayoutPrefs = {
+  receiptFontScale: 120,
+  receiptWidthMm: 210,
+  receiptHeightMm: 148,
+  receiptMarginMm: 5,
+};
+
+function clampLayoutValue(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, num)));
+}
+
+export function normalizeReceiptLayoutPrefs(
+  prefs?: Partial<ReceiptLayoutPrefs> | null
+): ReceiptLayoutPrefs {
+  return {
+    receiptFontScale: clampLayoutValue(
+      prefs?.receiptFontScale,
+      80,
+      160,
+      DEFAULT_RECEIPT_LAYOUT.receiptFontScale
+    ),
+    receiptWidthMm: clampLayoutValue(
+      prefs?.receiptWidthMm,
+      140,
+      210,
+      DEFAULT_RECEIPT_LAYOUT.receiptWidthMm
+    ),
+    receiptHeightMm: clampLayoutValue(
+      prefs?.receiptHeightMm,
+      95,
+      148,
+      DEFAULT_RECEIPT_LAYOUT.receiptHeightMm
+    ),
+    receiptMarginMm: clampLayoutValue(
+      prefs?.receiptMarginMm,
+      0,
+      20,
+      DEFAULT_RECEIPT_LAYOUT.receiptMarginMm
+    ),
+  };
+}
+
+export function loadReceiptLayoutPrefs(): ReceiptLayoutPrefs {
+  const saved = readLocalJson<Partial<ReceiptLayoutPrefs>>(LS_KEYS.RECEIPT_LAYOUT);
+  return normalizeReceiptLayoutPrefs(saved);
+}
+
+export function saveReceiptLayoutPrefs(
+  prefs: Partial<ReceiptLayoutPrefs>
+): ReceiptLayoutPrefs {
+  const current = loadReceiptLayoutPrefs();
+  const next = normalizeReceiptLayoutPrefs({
+    ...current,
+    ...prefs,
+  });
+  writeLocalJson(LS_KEYS.RECEIPT_LAYOUT, next);
+  return next;
 }
 
 export function loadPrinterPrefs(): LocalPrinterPrefs {
@@ -77,6 +146,10 @@ export const DEFAULT_SETTINGS: StationSettings = {
   },
   printerName: '',
   paperSize: 'A4',
+  receiptFontScale: DEFAULT_RECEIPT_LAYOUT.receiptFontScale,
+  receiptWidthMm: DEFAULT_RECEIPT_LAYOUT.receiptWidthMm,
+  receiptHeightMm: DEFAULT_RECEIPT_LAYOUT.receiptHeightMm,
+  receiptMarginMm: DEFAULT_RECEIPT_LAYOUT.receiptMarginMm,
   updatedAt: new Date().toISOString(),
 };
 
@@ -352,6 +425,12 @@ export async function loadInitialKantaState(): Promise<HydratedKantaState> {
     loadedPins.super_admin === '9999';
 
   const printerPrefs = loadPrinterPrefs();
+  const hasSavedLayoutPrefs = Boolean(localStorage.getItem(LS_KEYS.RECEIPT_LAYOUT));
+  const savedLayoutPrefs = loadReceiptLayoutPrefs();
+  const resolvedLayout = hasSavedLayoutPrefs
+    ? savedLayoutPrefs
+    : normalizeReceiptLayoutPrefs(existingSettings);
+
   const resolvedSettings: StationSettings = {
     ...DEFAULT_SETTINGS,
     ...(existingSettings ?? {}),
@@ -361,6 +440,7 @@ export async function loadInitialKantaState(): Promise<HydratedKantaState> {
         ? printerPrefs.paperSize
         : existingSettings?.paperSize
     ),
+    ...resolvedLayout,
     pins: isLegacyDefaults
       ? DEFAULT_SETTINGS.pins
       : {
@@ -397,6 +477,19 @@ export async function saveAuditLogs(logs: AuditLogEntry[]): Promise<void> {
 }
 
 export async function saveSettings(settings: StationSettings): Promise<void> {
+  if (
+    settings.receiptFontScale !== undefined ||
+    settings.receiptWidthMm !== undefined ||
+    settings.receiptHeightMm !== undefined ||
+    settings.receiptMarginMm !== undefined
+  ) {
+    saveReceiptLayoutPrefs({
+      receiptFontScale: settings.receiptFontScale,
+      receiptWidthMm: settings.receiptWidthMm,
+      receiptHeightMm: settings.receiptHeightMm,
+      receiptMarginMm: settings.receiptMarginMm,
+    });
+  }
   writeLocalJson(LS_KEYS.SETTINGS, settings);
   await idbSet(LS_KEYS.SETTINGS, settings);
 }

@@ -8,7 +8,7 @@ import type {
   TicketRecord,
 } from '../types/kanta';
 import { compareSerialDesc, formatIsoDate } from '../utils/weighingMath';
-import { ReceiptSlip, type ReceiptSlipData } from './ReceiptSlip';
+import { type ReceiptSlipData, ResponsiveReceiptPreview } from './ReceiptSlip';
 import { PrinterSelectorBar } from './PrinterSelectorBar';
 import type { RecalledSlipPayload } from './WeighingTerminal';
 
@@ -172,9 +172,9 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Header with Live Search + Date Filter & Quick Toggle */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">Recent Slips</h2>
@@ -188,9 +188,9 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-center gap-3">
           {/* Live Search Bar */}
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative flex-1 min-w-0 sm:min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <label htmlFor="slips-search" className="sr-only">
               Search slips by Vehicle No, S.No, Party Name, or Commodity
@@ -201,22 +201,22 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search Vehicle No, S.No, Party Name, or Commodity..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+              className="w-full pl-9 pr-3 py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
           </div>
 
           {/* Date Filter: All Dates / Today Quick Toggle + Date Picker */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
             <div
               role="group"
               aria-label="Quick date filter"
-              className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200"
+              className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 flex-1 sm:flex-initial"
             >
               <button
                 type="button"
                 aria-pressed={selectedDate === ''}
                 onClick={() => setSelectedDate('')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+                className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 text-xs font-semibold rounded-md whitespace-nowrap ${
                   selectedDate === ''
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -228,7 +228,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                 type="button"
                 aria-pressed={selectedDate === todayIso}
                 onClick={() => setSelectedDate(todayIso)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+                className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 text-xs font-semibold rounded-md whitespace-nowrap ${
                   selectedDate === todayIso
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900'
@@ -238,7 +238,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
               </button>
             </div>
 
-            <div className="relative inline-flex items-center">
+            <div className="relative inline-flex items-center flex-1 sm:flex-initial">
               <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
               <label htmlFor="slips-date-filter" className="sr-only">
                 Filter slips by date
@@ -248,7 +248,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="pl-8 pr-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className="w-full sm:w-auto pl-8 pr-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-mono border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
               />
             </div>
 
@@ -259,7 +259,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                   setSearch('');
                   setSelectedDate('');
                 }}
-                className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 underline whitespace-nowrap"
+                className="px-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-medium text-slate-600 hover:text-slate-900 underline whitespace-nowrap"
               >
                 Clear Filters
               </button>
@@ -268,14 +268,14 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_auto] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_auto] gap-4 sm:gap-6 items-start">
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden min-w-0">
           {filtered.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
               No matching slips found{selectedDate ? ` for ${selectedDate}` : ''}.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="w-full overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold">
@@ -320,7 +320,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                             {f.dateStr} · {f.timeStr}
                           </div>
                         </td>
-                        <td className="py-2.5 px-2 max-w-[140px]">
+                        <td className="py-2.5 px-2 max-w-[140px] whitespace-nowrap">
                           <div className="font-medium text-slate-800 truncate">{f.customerName}</div>
                           <div className="text-[11px] text-slate-500 truncate">{f.productName}</div>
                         </td>
@@ -355,7 +355,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                               onClick={() => handleRecallItem(item)}
                               aria-label={`Recall or edit slip ${f.serialNo}`}
                               title="Recall / Edit in Weighing Terminal"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold rounded text-[11px]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[34px] sm:min-h-0 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold rounded text-[11px]"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>Recall</span>
@@ -369,7 +369,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                                 onClick={() => setSelectedKey(item.id)}
                                 aria-label={`Preview slip ${f.serialNo}`}
                                 title="Preview Slip"
-                                className="p-1 border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
+                                className="p-1.5 sm:p-1 border border-slate-200 rounded hover:bg-slate-100 text-slate-700"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
@@ -378,7 +378,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                                 onClick={() => handleSavePdfItem(item)}
                                 aria-label={`Save PDF slip ${f.serialNo}`}
                                 title="Save as PDF"
-                                className="p-1 border border-slate-300 rounded hover:bg-slate-100 text-slate-800"
+                                className="p-1.5 sm:p-1 border border-slate-300 rounded hover:bg-slate-100 text-slate-800"
                               >
                                 <FileDown className="w-3.5 h-3.5" />
                               </button>
@@ -387,7 +387,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                                 onClick={() => handleReprintItem(item)}
                                 aria-label={`Reprint slip ${f.serialNo}`}
                                 title="Reprint Slip"
-                                className="p-1 bg-slate-900 hover:bg-slate-800 text-white rounded"
+                                className="p-1.5 sm:p-1 bg-slate-900 hover:bg-slate-800 text-white rounded"
                               >
                                 <Printer className="w-3.5 h-3.5" />
                               </button>
@@ -403,8 +403,8 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
               {selectedItem
                 ? `Slip Preview · S.No #${selectedItem.serialNo}${
@@ -413,11 +413,11 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                 : 'Slip Preview'}
             </h3>
             {selectedItem && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => handleRecallItem(selectedItem)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold rounded-lg"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold rounded-lg whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Recall / Edit</span>
@@ -425,22 +425,24 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
                     (ری کال)
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSavePdfItem(selectedItem)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg"
-                >
-                  <FileDown className="w-3.5 h-3.5" />
-                  <span>Save as PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleReprintItem(selectedItem)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Reprint Slip</span>
-                </button>
+                <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSavePdfItem(selectedItem)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg whitespace-nowrap"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>Save as PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleReprintItem(selectedItem)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Reprint Slip</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -453,11 +455,7 @@ export const RecentSlipsView: React.FC<RecentSlipsViewProps> = ({
           />
 
           {activeSlip ? (
-            <div className="overflow-x-auto bg-slate-100 border border-slate-200 rounded-lg p-3 flex justify-center">
-              <div className="shadow-md border border-slate-300 bg-white shrink-0">
-                <ReceiptSlip data={activeSlip} settings={settings} />
-              </div>
-            </div>
+            <ResponsiveReceiptPreview data={activeSlip} settings={settings} />
           ) : (
             <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
               Select a slip from the table to preview its receipt.

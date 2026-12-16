@@ -24,11 +24,11 @@ import {
   calculateMaunds40,
   calculateNetWeight,
   formatIsoDate,
+  formatManKg,
   formatTicketDate,
   formatTicketTime,
-  parseSerialWeight,
 } from '../utils/weighingMath';
-import { ReceiptSlip, type ReceiptSlipData } from './ReceiptSlip';
+import { type ReceiptSlipData, ResponsiveReceiptPreview } from './ReceiptSlip';
 import { PrinterSelectorBar } from './PrinterSelectorBar';
 
 export type RecalledSlipPayload =
@@ -60,6 +60,58 @@ interface SerialPortLike {
   open: (options: { baudRate: number }) => Promise<void>;
   close: () => Promise<void>;
   readable?: ReadableStream<Uint8Array> | null;
+}
+
+const BAUD_RATE_OPTIONS = [1200, 2400, 4800, 9600, 19200] as const;
+const BAUD_RATE_STORAGE_KEY = 'alhameed_scale_baud_v1';
+
+function loadSavedBaudRate(): number {
+  try {
+    const raw = localStorage.getItem(BAUD_RATE_STORAGE_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 9600;
+    return BAUD_RATE_OPTIONS.includes(parsed as (typeof BAUD_RATE_OPTIONS)[number]) ? parsed : 9600;
+  } catch {
+    return 9600;
+  }
+}
+
+/**
+ * Universal weighbridge indicator parser supporting:
+ * - Standard ASCII frames (e.g. "ST,GS,+  1250kg", "wn001250kg", "WT:012450")
+ * - Plain numeric lines with \r/\n (e.g. "24500", "+001250")
+ * - Reversed Yaohua / Keli frames (e.g. "=005210" or "=052100" -> reversed digits)
+ */
+function parseUniversalSerialWeight(rawLine: string): number | null {
+  if (!rawLine || typeof rawLine !== 'string') return null;
+  const cleaned = rawLine.replace(/[\x00-\x1F\x7F]/g, ' ').trim();
+  if (!cleaned) return null;
+
+  // 1. Reversed Yaohua / Keli format starting with '=' (e.g. "=005210", "=0.0521", "=052100-")
+  const yaohuaMatch = cleaned.match(/=\s*([0-9.+-]+)/);
+  if (yaohuaMatch) {
+    const token = yaohuaMatch[1];
+    const reversed = token.split('').reverse().join('');
+    const numMatch = reversed.match(/[-+]?\d+(?:\.\d+)?/);
+    if (numMatch) {
+      const val = Number.parseFloat(numMatch[0]);
+      if (Number.isFinite(val) && val >= 0 && val <= 200000) {
+        return Math.round(val);
+      }
+    }
+  }
+
+  // 2. Standard ASCII formats ("ST,GS,+  1250kg", "wn001250kg") & plain numbers
+  const normalized = cleaned.replace(/,/g, '');
+  const asciiMatch = normalized.match(/(?:^|[^0-9])([+-]?\s*\d+(?:\.\d+)?)(?:\s*kg|\s*lb|\s*$|\b)/i);
+  const fallbackMatch = asciiMatch ?? normalized.match(/[-+]?\s*(\d+(?:\.\d+)?)/);
+  if (!fallbackMatch) return null;
+
+  const numericStr = (fallbackMatch[1] ?? fallbackMatch[0]).replace(/\s+/g, '');
+  const parsed = Number.parseFloat(numericStr);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 200000) {
+    return null;
+  }
+  return Math.round(parsed);
 }
 
 export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
@@ -101,13 +153,16 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const [statusMessage, setStatusMessage] = useState<string>('');
 
   // Live Scale / Web Serial state
+  const [baudRate, setBaudRate] = useState<number>(() => loadSavedBaudRate());
   const [scaleConnected, setScaleConnected] = useState(false);
   const [simulateScale, setSimulateScale] = useState(false);
   const [simBaseWeight, setSimBaseWeight] = useState(24580);
   const [liveWeight, setLiveWeight] = useState(0);
+  const [rawSerialData, setRawSerialData] = useState<string>('');
   const [scaleError, setScaleError] = useState('');
   const [liveClock, setLiveClock] = useState<Date>(() => new Date());
   const serialPortRef = useRef<SerialPortLike | null>(null);
+  const serialReaderRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const readerCancelRef = useRef(false);
 
   useEffect(() => {
@@ -184,15 +239,65 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     return () => window.clearInterval(timer);
   }, [simulateScale, simBaseWeight, scaleConnected]);
 
+  const closeSerialPortCleanly = async () => {
+    readerCancelRef.current = true;
+    const activeReader = serialReaderRef.current;
+    serialReaderRef.current = null;
+
+    if (activeReader) {
+      await activeReader.cancel().catch(() => undefined);
+      try {
+        activeReader.releaseLock();
+      } catch {
+        // ignore if already released
+      }
+    }
+
+    const activePort = serialPortRef.current;
+    serialPortRef.current = null;
+    if (activePort) {
+      await activePort.close().catch(() => undefined);
+    }
+
+    setScaleConnected(false);
+  };
+
   // Cleanup serial port on unmount
   useEffect(() => {
     return () => {
       readerCancelRef.current = true;
-      if (serialPortRef.current) {
-        serialPortRef.current.close().catch(() => undefined);
-      }
+      const activeReader = serialReaderRef.current;
+      serialReaderRef.current = null;
+      const activePort = serialPortRef.current;
+      serialPortRef.current = null;
+
+      Promise.resolve(activeReader?.cancel())
+        .catch(() => undefined)
+        .finally(() => {
+          try {
+            activeReader?.releaseLock();
+          } catch {
+            // ignore
+          }
+          activePort?.close().catch(() => undefined);
+        });
     };
   }, []);
+
+  const handleDisconnectSerial = async () => {
+    setScaleError('');
+    await closeSerialPortCleanly();
+    setRawSerialData('');
+  };
+
+  const handleBaudRateChange = (nextBaud: number) => {
+    setBaudRate(nextBaud);
+    try {
+      localStorage.setItem(BAUD_RATE_STORAGE_KEY, String(nextBaud));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleConnectSerial = async () => {
     setScaleError('');
@@ -207,51 +312,84 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
     }
 
     try {
-      if (scaleConnected && serialPortRef.current) {
-        readerCancelRef.current = true;
-        await serialPortRef.current.close();
-        serialPortRef.current = null;
-        setScaleConnected(false);
-        return;
+      if (serialPortRef.current) {
+        await closeSerialPortCleanly();
       }
 
       const port = await nav.serial.requestPort();
-      await port.open({ baudRate: 9600 });
+
+      // Reuse existing readable stream if port is already open
+      if (!port.readable) {
+        await port.open({ baudRate });
+      }
+
       serialPortRef.current = port;
       readerCancelRef.current = false;
       setSimulateScale(false);
       setScaleConnected(true);
+      setRawSerialData('');
 
       if (port.readable) {
-        const decoder = new TextDecoderStream();
-        const readableClosed = port.readable.pipeTo(
-          decoder.writable as unknown as WritableStream<Uint8Array>
-        );
-        const reader = decoder.readable.getReader();
+        if (port.readable.locked) {
+          setScaleError('Serial port stream is currently busy. Click Disconnect Scale and reconnect.');
+          return;
+        }
+
+        const reader = port.readable.getReader();
+        serialReaderRef.current = reader;
+        const textDecoder = new TextDecoder();
         let buffer = '';
+
         try {
           while (!readerCancelRef.current) {
             const { value, done } = await reader.read();
             if (done) break;
-            if (value) {
-              buffer += value;
-              const lines = buffer.split(/[\r\n]+/);
+            if (value && value.length > 0) {
+              const chunkText = textDecoder.decode(value, { stream: true });
+              if (!chunkText) continue;
+
+              const sanitizedChunk = chunkText.replace(/[\x00-\x09\x0B-\x1F\x7F]/g, ' ').trim();
+              if (sanitizedChunk) {
+                setRawSerialData(sanitizedChunk);
+              }
+
+              buffer += chunkText;
+              const lines = buffer.split(/[\r\n\x02\x03]+/);
               buffer = lines.pop() ?? '';
+
               for (const line of lines) {
-                const parsed = parseSerialWeight(line);
+                const cleanLine = line.replace(/[\x00-\x1F\x7F]/g, ' ').trim();
+                if (cleanLine) {
+                  setRawSerialData(cleanLine);
+                }
+                const parsed = parseUniversalSerialWeight(line);
                 if (parsed !== null) {
                   setLiveWeight(parsed);
+                }
+              }
+
+              // Also inspect remaining buffer for continuous indicators without delimiters
+              if (buffer.trim()) {
+                const partialParsed = parseUniversalSerialWeight(buffer);
+                if (partialParsed !== null && /(?:kg|=|\d{4,})/i.test(buffer)) {
+                  setLiveWeight(partialParsed);
                 }
               }
             }
           }
         } finally {
-          reader.releaseLock();
-          await readableClosed.catch(() => undefined);
+          try {
+            reader.releaseLock();
+          } catch {
+            // ignore
+          }
+          if (serialReaderRef.current === reader) {
+            serialReaderRef.current = null;
+          }
         }
       }
     } catch (err) {
-      setScaleConnected(false);
+      await closeSerialPortCleanly();
       setScaleError(
         err instanceof Error ? err.message : 'Unable to connect to serial scale port.'
       );
@@ -265,8 +403,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const hasAnyWeight = hasFirstWeight || hasSecondWeight;
   const hasBothWeights = hasFirstWeight && hasSecondWeight;
   const netWeight = hasBothWeights ? calculateNetWeight(w1, w2) : 0;
-  const maunds40 = hasBothWeights ? calculateMaunds40(netWeight) : '—';
-  const maunds37324 = hasBothWeights ? calculateMaunds37324(netWeight) : '—';
+  const maunds40 = hasBothWeights ? formatManKg(netWeight, 40) : '—';
+  const maunds37324 = hasBothWeights ? formatManKg(netWeight, 37.324) : '—';
   const parsedFee = Number.parseFloat(fee);
   const feeAmount = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 0;
 
@@ -478,8 +616,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       firstWeight: hasFirstWeight ? Math.round(w1) : 0,
       secondWeight: hasSecondWeight ? Math.round(w2) : 0,
       netWeight: computedNet,
-      maunds40: hasBothWeights ? calculateMaunds40(computedNet) : '0.00',
-      maunds37324: hasBothWeights ? calculateMaunds37324(computedNet) : '0.00',
+      maunds40: hasBothWeights ? calculateMaunds40(computedNet) : '0 Man 0 Kg',
+      maunds37324: hasBothWeights ? calculateMaunds37324(computedNet) : '0 Man 0 Kg',
       fee: Math.round(feeAmount),
       dateStr: activeTicketMeta?.dateStr || formatTicketDate(stamp),
       timeStr: nowTime,
@@ -541,90 +679,127 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Instrument Row: Live LED Weight Readout + Serial Controls */}
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          {/* High-contrast LED Weight Indicator */}
-          <div className="bg-slate-950 text-emerald-400 border border-slate-800 rounded-lg px-5 py-3 min-w-[230px] flex items-baseline justify-between gap-3">
-            <div>
-              <div className="text-[11px] font-medium text-slate-400">
-                Live Scale Weight {scaleConnected ? '· RS-232' : simulateScale ? '· Simulated' : '· Standby'}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 w-full lg:w-auto">
+            {/* High-contrast LED Weight Indicator */}
+            <div className="bg-slate-950 text-emerald-400 border border-slate-800 rounded-lg px-4 sm:px-5 py-3 w-full sm:w-auto sm:min-w-[230px] flex items-baseline justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-medium text-slate-400">
+                  Live Scale Weight {scaleConnected ? '· RS-232' : simulateScale ? '· Simulated' : '· Standby'}
+                </div>
+                <div
+                  data-testid="live-scale-readout"
+                  className="font-mono-led text-3xl font-bold tracking-wider text-emerald-400 tabular-nums"
+                >
+                  {liveWeight.toLocaleString()}
+                </div>
               </div>
-              <div
-                data-testid="live-scale-readout"
-                className="font-mono-led text-3xl font-bold tracking-wider text-emerald-400 tabular-nums"
-              >
-                {liveWeight.toLocaleString()}
+              <span className="font-mono text-xs font-semibold text-slate-400">KG</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
+              {scaleConnected ? (
+                <button
+                  type="button"
+                  onClick={handleDisconnectSerial}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold border bg-red-600 border-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap"
+                >
+                  <Usb className="w-4 h-4" />
+                  <span>Disconnect Scale</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleConnectSerial}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold border bg-white border-slate-300 text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                >
+                  <Usb className="w-4 h-4" />
+                  <span>Connect Scale (کانٹا منسلک کریں)</span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                <select
+                  aria-label="Baud Rate"
+                  value={baudRate}
+                  disabled={scaleConnected}
+                  onChange={(e) => handleBaudRateChange(Number(e.target.value))}
+                  className="w-full sm:w-auto px-2.5 py-2.5 min-h-[44px] rounded-lg text-xs font-mono font-semibold border border-slate-300 bg-white text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                >
+                  {BAUD_RATE_OPTIONS.map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate} baud
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  aria-pressed={simulateScale}
+                  onClick={() => {
+                    setScaleError('');
+                    setSimulateScale((prev) => !prev);
+                  }}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    simulateScale
+                      ? 'bg-slate-900 border-slate-900 text-white'
+                      : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Activity className="w-4 h-4" />
+                  <span>{simulateScale ? 'Simulate Scale: ON' : 'Simulate Scale'}</span>
+                </button>
               </div>
             </div>
-            <span className="font-mono text-xs font-semibold text-slate-400">KG</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleConnectSerial}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-                scaleConnected
-                  ? 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
-                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
-              }`}
-            >
-              <Usb className="w-4 h-4" />
-              <span>{scaleConnected ? 'Disconnect Scale' : 'Connect Scale (کانٹا منسلک کریں)'}</span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={simulateScale}
-              onClick={() => {
-                setScaleError('');
-                setSimulateScale((prev) => !prev);
-              }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-                simulateScale
-                  ? 'bg-slate-900 border-slate-900 text-white'
-                  : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <Activity className="w-4 h-4" />
-              <span>{simulateScale ? 'Simulate Scale: ON' : 'Simulate Scale'}</span>
-            </button>
-          </div>
+          {/* Simulation Weight Preset Controls when Simulate Scale is enabled */}
+          {simulateScale ? (
+            <div className="flex items-center gap-2 flex-wrap">
+              <SlidersHorizontal className="w-4 h-4 text-slate-500" />
+              <label htmlFor="sim-weight-input" className="text-xs font-medium text-slate-600">
+                Test Load (Kg):
+              </label>
+              <input
+                id="sim-weight-input"
+                type="number"
+                min={0}
+                max={120000}
+                step={10}
+                value={simBaseWeight}
+                onChange={(e) => setSimBaseWeight(Math.max(0, Number(e.target.value) || 0))}
+                className="w-28 px-2.5 py-1.5 min-h-[40px] sm:min-h-0 text-xs font-mono border border-slate-300 rounded-md tabular-nums"
+              />
+              {[12150, 28450, 42000].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setSimBaseWeight(preset)}
+                  className="px-2.5 py-1.5 min-h-[40px] sm:min-h-0 text-xs font-mono border border-slate-200 bg-slate-50 hover:bg-slate-100 rounded-md tabular-nums"
+                >
+                  {preset.toLocaleString()}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs text-slate-500">
+              Serial Port: <span className="font-mono text-slate-700">{baudRate} baud · 8N1</span>
+            </div>
+          )}
         </div>
 
-        {/* Simulation Weight Preset Controls when Simulate Scale is enabled */}
-        {simulateScale ? (
-          <div className="flex items-center gap-2 flex-wrap">
-            <SlidersHorizontal className="w-4 h-4 text-slate-500" />
-            <label htmlFor="sim-weight-input" className="text-xs font-medium text-slate-600">
-              Test Load (Kg):
-            </label>
-            <input
-              id="sim-weight-input"
-              type="number"
-              min={0}
-              max={120000}
-              step={10}
-              value={simBaseWeight}
-              onChange={(e) => setSimBaseWeight(Math.max(0, Number(e.target.value) || 0))}
-              className="w-28 px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md tabular-nums"
-            />
-            {[12150, 28450, 42000].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setSimBaseWeight(preset)}
-                className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 bg-slate-50 hover:bg-slate-100 rounded-md tabular-nums"
-              >
-                {preset.toLocaleString()}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="text-xs text-slate-500">
-            Serial Port: <span className="font-mono text-slate-700">9600 baud · 8N1</span>
-          </div>
-        )}
+        {/* Single-line Raw Serial Debug Indicator */}
+        <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100 text-[11px] text-slate-500 min-w-0">
+          <span className="font-semibold text-slate-600 shrink-0">Raw Serial:</span>
+          <span
+            data-testid="raw-serial-debug"
+            className="font-mono text-slate-700 truncate"
+            title={rawSerialData || 'Waiting for data...'}
+          >
+            {rawSerialData || 'Waiting for data...'}
+          </span>
+        </div>
       </section>
 
       {scaleError && (
@@ -634,11 +809,11 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       )}
 
       {/* Main Split Workspace: Left Entry Form + Pending Queue | Right Live Receipt Preview */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1.05fr_1.15fr] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-[1.05fr_1.15fr] gap-4 sm:gap-6 items-start">
         {/* Left: Weighing Form & Pending Queue */}
-        <div className="space-y-6">
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+          <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
                   Weighing Entry{' '}
@@ -655,14 +830,14 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               <button
                 type="button"
                 onClick={handleClearForm}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-0 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Clear</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               <div>
                 <label htmlFor="vehicle-input" className="block text-xs font-semibold text-slate-700 mb-1">
                   Vehicle Number · گاڑی نمبر
@@ -673,7 +848,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                   value={vehicleNumber}
                   onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
                   placeholder="e.g. AHK1234"
-                  className="w-full px-3 py-2 text-sm font-semibold uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm font-semibold uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
 
@@ -693,7 +868,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     }
                   }}
                   placeholder="0"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm font-mono border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
 
@@ -707,7 +882,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="e.g. بسم اللہ رائس ملز"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
 
@@ -721,13 +896,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
                   placeholder="e.g. گندم / Wheat"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
               </div>
             </div>
 
             {/* Weight Capture Inputs */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-1">
               <div>
                 <label htmlFor="first-weight-input" className="block text-xs font-semibold text-slate-700 mb-1">
                   1st Weight (Kg) · پہلا وزن
@@ -748,7 +923,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                       }
                     }}
                     placeholder="0"
-                    className="w-full px-3 py-2 text-sm font-mono font-semibold border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="w-full px-3 py-2 min-h-[44px] text-sm font-mono font-semibold border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                   <button
                     type="button"
@@ -758,7 +933,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     }}
                     aria-label="Capture 1st Weight"
                     title="Capture live scale weight into 1st Weight"
-                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="px-3.5 py-2 min-h-[44px] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <ArrowDownToLine className="w-3.5 h-3.5" />
                     <span>Capture</span>
@@ -786,7 +961,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                       }
                     }}
                     placeholder="0"
-                    className="w-full px-3 py-2 text-sm font-mono font-semibold border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="w-full px-3 py-2 min-h-[44px] text-sm font-mono font-semibold border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                   <button
                     type="button"
@@ -796,7 +971,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     }}
                     aria-label="Capture 2nd Weight"
                     title="Capture live scale weight into 2nd Weight"
-                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="px-3.5 py-2 min-h-[44px] bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <ArrowDownToLine className="w-3.5 h-3.5" />
                     <span>Capture</span>
@@ -806,10 +981,10 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
             </div>
 
             {/* Auto-Computed Net Weight & Maunds Strip */}
-            <div className="grid grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
               <div>
                 <div className="text-[11px] font-medium text-slate-500">صافی وزن · Net Weight</div>
-                <div data-testid="computed-net-weight" className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                <div data-testid="computed-net-weight" className="font-mono text-base sm:text-lg font-bold text-slate-900 tabular-nums">
                   {hasBothWeights ? (
                     <>
                       {netWeight.toLocaleString()} <span className="text-xs font-normal text-slate-500">Kg</span>
@@ -821,13 +996,13 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">Maunds @40 Kg</div>
-                <div data-testid="computed-maunds-40" className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                <div data-testid="computed-maunds-40" className="font-mono text-sm sm:text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
                   {maunds40}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">Maunds @37.324 Kg</div>
-                <div data-testid="computed-maunds-37324" className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                <div data-testid="computed-maunds-37324" className="font-mono text-sm sm:text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
                   {maunds37324}
                 </div>
               </div>
@@ -846,12 +1021,12 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 pt-1">
               {!activeTicketId && (
                 <button
                   type="button"
                   onClick={handleSaveFirstWeight}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  className="w-full sm:w-auto sm:flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Save className="w-4 h-4" />
                   <span>Save 1st Weight</span>
@@ -861,7 +1036,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               <button
                 type="button"
                 onClick={() => handleCompleteTicket('pdf')}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 border border-slate-900 bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                className="w-full sm:w-auto sm:flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] border border-slate-900 bg-white hover:bg-slate-100 text-slate-900 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4" />
                 <span>{activeTicketId ? 'Update & PDF' : 'Save & PDF'}</span>
@@ -870,7 +1045,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               <button
                 type="button"
                 onClick={() => handleCompleteTicket('print')}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                className="w-full sm:w-auto sm:flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
               >
                 <Printer className="w-4 h-4" />
                 <span>
@@ -885,15 +1060,15 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
           </section>
 
           {/* Pending Vehicles Awaiting 2nd Weight */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex items-center justify-between mb-3">
+          <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-amber-600" />
                 <h3 className="text-sm font-bold text-slate-900">
                   Pending Vehicles ({pendingVehicles.length})
                 </h3>
               </div>
-              <span className="text-xs text-slate-500">Click to recall for 2nd weight</span>
+              <span className="text-xs text-slate-500">Tap Recall for 2nd weight</span>
             </div>
 
             {pendingVehicles.length === 0 ? (
@@ -905,7 +1080,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                 {pendingVehicles.map((p) => (
                   <div
                     key={p.id}
-                    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs ${
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-3 sm:py-2.5 text-xs ${
                       activePendingId === p.id ? 'bg-amber-50' : 'bg-white hover:bg-slate-50'
                     }`}
                   >
@@ -921,7 +1096,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRecallPending(p)}
-                      className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-md whitespace-nowrap shrink-0"
+                      className="w-full sm:w-auto px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-md whitespace-nowrap shrink-0"
                     >
                       Recall
                     </button>
@@ -933,8 +1108,8 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
         </div>
 
         {/* Right: Real-Time Printed Receipt Preview */}
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">Live Receipt Slip Preview</h2>
               <p className="text-xs text-slate-500">
@@ -942,11 +1117,11 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                 {window.electronAPI?.silentPrint ? 'Electron Silent Print Ready' : 'Browser Print Ready'}
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={() => onSavePdf(previewSlipData)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
                 <FileDown className="w-3.5 h-3.5" />
                 <span>Save as PDF</span>
@@ -954,7 +1129,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               <button
                 type="button"
                 onClick={() => onPrintSlip(previewSlipData, undefined, executeSlipPrint)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Test Print</span>
@@ -969,11 +1144,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
             onRefreshPrinters={onRefreshPrinters}
           />
 
-          <div className="overflow-x-auto bg-slate-100 border border-slate-200 rounded-lg p-3 flex justify-center">
-            <div className="shadow-md border border-slate-300 bg-white shrink-0">
-              <ReceiptSlip data={previewSlipData} settings={settings} />
-            </div>
-          </div>
+          <ResponsiveReceiptPreview data={previewSlipData} settings={settings} />
         </section>
       </div>
     </div>

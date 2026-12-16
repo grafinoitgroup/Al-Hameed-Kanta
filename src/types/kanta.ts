@@ -120,6 +120,10 @@ export interface StationSettings {
   pins: RolePins;
   printerName?: string;
   paperSize?: PaperSizeOption;
+  receiptFontScale?: number;
+  receiptWidthMm?: number;
+  receiptHeightMm?: number;
+  receiptMarginMm?: number;
   updatedAt: string;
 }
 

@@ -29,6 +29,7 @@ import {
   computeLedgerStats,
   filterTickets,
   formatIsoDate,
+  formatManKg,
   formatTicketDate,
   formatTicketTime,
   ticketsToCsv,
@@ -216,6 +217,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   );
   const [analyticsYear, setAnalyticsYear] = useState<string>(currentYear);
   const [barMetric, setBarMetric] = useState<AnalyticsBarMetric>('revenue');
+  const [activeMobileSection, setActiveMobileSection] = useState<'overview' | 'analytics' | 'ledger'>('overview');
+
+  const scrollToMobileSection = (
+    sectionId: string,
+    tabKey: 'overview' | 'analytics' | 'ledger'
+  ) => {
+    setActiveMobileSection(tabKey);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const availableYears = useMemo(() => {
     const yearSet = new Set<string>([currentYear]);
@@ -507,54 +520,178 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* 4-Column Financial & Tonnage KPI Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500">Today&apos;s Cash Collection</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {stats.dailyCash.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Rs</span>
-          </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {stats.dailyTickets} slips weighed today
-          </div>
+    <div className="space-y-4 sm:space-y-6 overflow-x-hidden min-w-0">
+      {/* Mobile Sticky Section Navigation */}
+      <nav
+        aria-label="Owner Dashboard Sections"
+        className="sticky top-0 z-20 bg-slate-50/95 backdrop-blur border-b border-slate-200 -mx-3 px-3 py-2 md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => scrollToMobileSection('owner-section-overview', 'overview')}
+            className={`min-h-[44px] px-2 py-1.5 text-xs font-semibold rounded-lg text-center transition-colors ${
+              activeMobileSection === 'overview'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-700'
+            }`}
+          >
+            Overview &amp; KPIs
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToMobileSection('owner-section-analytics', 'analytics')}
+            className={`min-h-[44px] px-2 py-1.5 text-xs font-semibold rounded-lg text-center transition-colors ${
+              activeMobileSection === 'analytics'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-700'
+            }`}
+          >
+            Sales Analytics
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToMobileSection('owner-section-ledger', 'ledger')}
+            className={`min-h-[44px] px-2 py-1.5 text-xs font-semibold rounded-lg text-center transition-colors ${
+              activeMobileSection === 'ledger'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-700'
+            }`}
+          >
+            Slips Ledger
+          </button>
         </div>
+      </nav>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500">Monthly Cash Total</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {stats.monthlyCash.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Rs</span>
+      {/* Overview & KPIs */}
+      <div id="owner-section-overview" className="scroll-mt-16 space-y-3">
+        {/* Mobile 2x2 KPI Grid */}
+        <section aria-label="Mobile KPI Summary" className="grid grid-cols-2 gap-3 md:hidden">
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
+              <span>Total Cash</span>
+              <span className="font-urdu text-[11px] text-slate-600 leading-[1.6]" dir="rtl">
+                کل وصول رقم
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-slate-900 tabular-nums truncate">
+              {filteredStats.totalCash.toLocaleString()}{' '}
+              <span className="text-[11px] font-semibold text-slate-500">Rs</span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500 tabular-nums truncate">
+              Today: {stats.dailyCash.toLocaleString()} Rs
+            </div>
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {stats.monthlyTickets} slips this month
-          </div>
-        </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500">Total Net Weight (Filtered)</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {filteredStats.totalNetKg.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Kg</span>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
+              <span>Vehicles / Slips</span>
+              <span className="font-urdu text-[11px] text-slate-600 leading-[1.6]" dir="rtl">
+                کل گاڑیاں
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-slate-900 tabular-nums">
+              {filteredStats.totalSlips.toLocaleString()}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500 tabular-nums truncate">
+              Today: {stats.dailyTickets} · Mo: {stats.monthlyTickets}
+            </div>
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {filteredStats.totalMaunds40.toLocaleString()} Maunds @40 Kg
-          </div>
-        </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs font-medium text-slate-500">Filtered Cash / Slips</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {filteredStats.totalCash.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Rs</span>
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
+              <span>Net Weight</span>
+              <span className="font-urdu text-[11px] text-slate-600 leading-[1.6]" dir="rtl">
+                صافی وزن
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-slate-900 tabular-nums truncate">
+              {filteredStats.totalNetKg.toLocaleString()}{' '}
+              <span className="text-[11px] font-semibold text-slate-500">Kg</span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500 tabular-nums truncate">
+              Mo Cash: {stats.monthlyCash.toLocaleString()} Rs
+            </div>
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
-            {filteredStats.totalSlips} matching records
+
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 min-w-0">
+            <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
+              <span>Maunds @40 Kg</span>
+              <span className="font-urdu text-[11px] text-slate-600 leading-[1.6]" dir="rtl">
+                کل من
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums leading-snug">
+              {formatManKg(filteredStats.totalNetKg, 40)}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500 tabular-nums truncate">
+              @37.324: {formatManKg(filteredStats.totalNetKg, 37.324)}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        {/* Mobile Full-Width Daily Closing Report CTA */}
+        <button
+          type="button"
+          onClick={handlePrintDailyClosingReport}
+          className="md:hidden w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold border border-slate-300 rounded-xl bg-white hover:bg-slate-50 text-slate-900 shadow-xs"
+        >
+          <Printer className="w-4 h-4 shrink-0" />
+          <span>Print / Download Daily Closing Report</span>
+          <span className="font-urdu text-xs leading-[1.6]" dir="rtl">
+            (روزنامچہ کلوزنگ)
+          </span>
+        </button>
+
+        {/* Desktop 4-Column Financial & Tonnage KPI Strip */}
+        <section className="hidden md:grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="text-xs font-medium text-slate-500">Today&apos;s Cash Collection</div>
+            <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+              {stats.dailyCash.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Rs</span>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular-nums">
+              {stats.dailyTickets} slips weighed today
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="text-xs font-medium text-slate-500">Monthly Cash Total</div>
+            <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+              {stats.monthlyCash.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Rs</span>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular-nums">
+              {stats.monthlyTickets} slips this month
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="text-xs font-medium text-slate-500">Total Net Weight (Filtered)</div>
+            <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+              {filteredStats.totalNetKg.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Kg</span>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular-nums">
+              {formatManKg(filteredStats.totalNetKg, 40)} @40 Kg
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="text-xs font-medium text-slate-500">Filtered Cash / Slips</div>
+            <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+              {filteredStats.totalCash.toLocaleString()} <span className="text-xs font-semibold text-slate-500">Rs</span>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular-nums">
+              {filteredStats.totalSlips} matching records
+            </div>
+          </div>
+        </section>
+      </div>
 
       {/* Sales Analytics (سیلز رپورٹ) */}
       <section
+        id="owner-section-analytics"
         aria-label="Sales Analytics"
-        className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+        className="scroll-mt-16 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 min-w-0"
       >
         {/* Header & 3 Switchable Tabs */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -580,22 +717,24 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           <div
             role="tablist"
             aria-label="Sales Analytics Granularity"
-            className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg self-start lg:self-auto"
+            className="grid grid-cols-3 md:inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg w-full md:w-auto"
           >
             <button
               type="button"
               role="tab"
               aria-selected={analyticsTab === 'hour'}
               onClick={() => setAnalyticsTab('hour')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+              className={`min-h-[44px] md:min-h-0 inline-flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 px-2 md:px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
                 analyticsTab === 'hour'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span>By Hour</span>
-              <span className="font-urdu text-[11px] leading-[1.6]" dir="rtl">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                <span>By Hour</span>
+              </span>
+              <span className="font-urdu text-[11px] leading-[1.4]" dir="rtl">
                 فی گھنٹہ
               </span>
             </button>
@@ -605,15 +744,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               role="tab"
               aria-selected={analyticsTab === 'date'}
               onClick={() => setAnalyticsTab('date')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+              className={`min-h-[44px] md:min-h-0 inline-flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 px-2 md:px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
                 analyticsTab === 'date'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
             >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>By Date</span>
-              <span className="font-urdu text-[11px] leading-[1.6]" dir="rtl">
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>By Date</span>
+              </span>
+              <span className="font-urdu text-[11px] leading-[1.4]" dir="rtl">
                 روزانہ
               </span>
             </button>
@@ -623,15 +764,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               role="tab"
               aria-selected={analyticsTab === 'month'}
               onClick={() => setAnalyticsTab('month')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+              className={`min-h-[44px] md:min-h-0 inline-flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 px-2 md:px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
                 analyticsTab === 'month'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
             >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>By Month</span>
-              <span className="font-urdu text-[11px] leading-[1.6]" dir="rtl">
+              <span className="inline-flex items-center gap-1">
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>By Month</span>
+              </span>
+              <span className="font-urdu text-[11px] leading-[1.4]" dir="rtl">
                 ماہانہ
               </span>
             </button>
@@ -640,9 +783,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
         {/* Contextual Filter Row + Visual Metric Selector */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-2.5 w-full md:w-auto">
             {analyticsTab === 'hour' && (
-              <>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <label htmlFor="analytics-hour-date" className="text-xs font-semibold text-slate-700">
                   Date:
                 </label>
@@ -651,68 +794,74 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   type="date"
                   value={analyticsDate}
                   onChange={(e) => setAnalyticsDate(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="min-h-[44px] md:min-h-0 flex-1 sm:flex-none px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
                 {analyticsDate !== todayIso && (
                   <button
                     type="button"
                     onClick={() => setAnalyticsDate(todayIso)}
-                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
+                    className="min-h-[44px] md:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
                   >
                     Today
                   </button>
                 )}
-              </>
+              </div>
             )}
 
             {analyticsTab === 'date' && (
-              <>
-                <label htmlFor="analytics-month-filter" className="text-xs font-semibold text-slate-700">
-                  Month:
-                </label>
-                <input
-                  id="analytics-month-filter"
-                  type="month"
-                  value={analyticsMonth}
-                  onChange={(e) => {
-                    const nextMonth = e.target.value;
-                    setAnalyticsMonth(nextMonth);
-                    if (nextMonth) {
-                      setAnalyticsRangeFrom(`${nextMonth}-01`);
-                      setAnalyticsRangeTo(getLastDayOfMonth(nextMonth));
-                    }
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
-                />
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="analytics-month-filter" className="text-xs font-semibold text-slate-700 w-12 sm:w-auto">
+                    Month:
+                  </label>
+                  <input
+                    id="analytics-month-filter"
+                    type="month"
+                    value={analyticsMonth}
+                    onChange={(e) => {
+                      const nextMonth = e.target.value;
+                      setAnalyticsMonth(nextMonth);
+                      if (nextMonth) {
+                        setAnalyticsRangeFrom(`${nextMonth}-01`);
+                        setAnalyticsRangeTo(getLastDayOfMonth(nextMonth));
+                      }
+                    }}
+                    className="min-h-[44px] md:min-h-0 flex-1 sm:flex-none px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                </div>
                 <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                   |
                 </span>
-                <label htmlFor="analytics-range-from" className="text-xs font-medium text-slate-600">
-                  From
-                </label>
-                <input
-                  id="analytics-range-from"
-                  type="date"
-                  value={analyticsRangeFrom}
-                  onChange={(e) => {
-                    setAnalyticsRangeFrom(e.target.value);
-                    if (e.target.value) setAnalyticsMonth('');
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
-                />
-                <label htmlFor="analytics-range-to" className="text-xs font-medium text-slate-600">
-                  To
-                </label>
-                <input
-                  id="analytics-range-to"
-                  type="date"
-                  value={analyticsRangeTo}
-                  onChange={(e) => {
-                    setAnalyticsRangeTo(e.target.value);
-                    if (e.target.value) setAnalyticsMonth('');
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
-                />
+                <div className="flex items-center gap-2">
+                  <label htmlFor="analytics-range-from" className="text-xs font-medium text-slate-600 w-12 sm:w-auto">
+                    From
+                  </label>
+                  <input
+                    id="analytics-range-from"
+                    type="date"
+                    value={analyticsRangeFrom}
+                    onChange={(e) => {
+                      setAnalyticsRangeFrom(e.target.value);
+                      if (e.target.value) setAnalyticsMonth('');
+                    }}
+                    className="min-h-[44px] md:min-h-0 flex-1 sm:flex-none px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="analytics-range-to" className="text-xs font-medium text-slate-600 w-12 sm:w-auto">
+                    To
+                  </label>
+                  <input
+                    id="analytics-range-to"
+                    type="date"
+                    value={analyticsRangeTo}
+                    onChange={(e) => {
+                      setAnalyticsRangeTo(e.target.value);
+                      if (e.target.value) setAnalyticsMonth('');
+                    }}
+                    className="min-h-[44px] md:min-h-0 flex-1 sm:flex-none px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                </div>
                 {(analyticsMonth !== currentMonth ||
                   analyticsRangeFrom !== `${currentMonth}-01` ||
                   analyticsRangeTo !== getLastDayOfMonth(currentMonth)) && (
@@ -723,16 +872,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       setAnalyticsRangeFrom(`${currentMonth}-01`);
                       setAnalyticsRangeTo(getLastDayOfMonth(currentMonth));
                     }}
-                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
+                    className="min-h-[44px] md:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
                   >
                     Current Month
                   </button>
                 )}
-              </>
+              </div>
             )}
 
             {analyticsTab === 'month' && (
-              <>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <label htmlFor="analytics-year-select" className="text-xs font-semibold text-slate-700">
                   Year:
                 </label>
@@ -740,7 +889,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   id="analytics-year-select"
                   value={analyticsYear}
                   onChange={(e) => setAnalyticsYear(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs font-mono font-semibold border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="min-h-[44px] md:min-h-0 flex-1 sm:flex-none px-2.5 py-1.5 text-xs font-mono font-semibold border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
                 >
                   {availableYears.map((yr) => (
                     <option key={yr} value={yr}>
@@ -752,16 +901,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setAnalyticsYear(currentYear)}
-                    className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
+                    className="min-h-[44px] md:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md bg-white hover:bg-slate-100"
                   >
                     Current Year
                   </button>
                 )}
-              </>
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs w-full md:w-auto">
             <span className="text-slate-500 font-medium mr-1">Bar Metric:</span>
             {(
               [
@@ -774,7 +923,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setBarMetric(opt.id)}
-                className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap ${
+                className={`min-h-[40px] md:min-h-0 px-2.5 py-1 rounded-md font-medium whitespace-nowrap ${
                   barMetric === opt.id
                     ? 'bg-slate-900 text-white'
                     : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
@@ -786,8 +935,107 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
         </div>
 
-        {/* Summary Table + Tailwind Horizontal Bar Visuals */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* Mobile Stacked Sales Analytics Cards (Zero Horizontal Scroll) */}
+        <div className="block md:hidden space-y-2.5">
+          <div className="bg-slate-900 text-white rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <div className="text-[11px] text-slate-300">
+                Total ({activeBuckets.filter((b) => b.slipCount > 0).length}{' '}
+                {analyticsTab === 'hour'
+                  ? 'active hrs'
+                  : analyticsTab === 'date'
+                  ? 'active days'
+                  : 'active mos'}
+                )
+              </div>
+              <div className="font-mono font-bold text-sm tabular-nums">
+                {analyticsTotals.totalRevenue.toLocaleString()} Rs
+              </div>
+            </div>
+            <div className="text-right font-mono tabular-nums">
+              <div className="font-semibold">{analyticsTotals.slipCount.toLocaleString()} slips</div>
+              <div className="text-[11px] text-slate-300">
+                {analyticsTotals.totalNetWeight.toLocaleString()} Kg
+              </div>
+            </div>
+          </div>
+
+          {activeBuckets.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-200 rounded-lg bg-slate-50">
+              {analyticsTab === 'hour'
+                ? `No completed slips found for ${analyticsDate}.`
+                : 'No completed slips match the selected date range.'}
+            </div>
+          ) : (
+            activeBuckets.map((bucket) => {
+              const revenueShare =
+                analyticsTotals.totalRevenue > 0
+                  ? Math.round((bucket.totalRevenue / analyticsTotals.totalRevenue) * 100)
+                  : 0;
+              const metricVal =
+                barMetric === 'revenue'
+                  ? bucket.totalRevenue
+                  : barMetric === 'weight'
+                  ? bucket.totalNetWeight
+                  : bucket.slipCount;
+              const pct = metricVal > 0 ? Math.max(3, Math.round((metricVal / maxBarValue) * 100)) : 0;
+              const isMuted = bucket.slipCount === 0;
+
+              return (
+                <div
+                  key={bucket.key}
+                  className={`border border-slate-200 rounded-lg p-3 space-y-2 ${
+                    isMuted ? 'bg-slate-50/50 text-slate-400' : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className={`text-xs font-bold ${isMuted ? 'text-slate-400' : 'text-slate-900'}`}>
+                        {bucket.label}
+                      </div>
+                      {bucket.subLabel && (
+                        <div className="text-[10px] font-mono text-slate-400">{bucket.subLabel}</div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-xs font-mono font-bold tabular-nums ${
+                          isMuted ? 'text-slate-400' : 'text-slate-900'
+                        }`}
+                      >
+                        {bucket.totalRevenue.toLocaleString()} Rs
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                        {bucket.slipCount.toLocaleString()} {bucket.slipCount === 1 ? 'slip' : 'slips'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="h-2 w-full bg-slate-200/80 rounded-sm overflow-hidden">
+                    <div
+                      className={`h-full rounded-sm ${
+                        barMetric === 'revenue'
+                          ? 'bg-slate-900'
+                          : barMetric === 'weight'
+                          ? 'bg-emerald-600'
+                          : 'bg-sky-600'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
+                    <span>Net: {bucket.totalNetWeight.toLocaleString()} Kg</span>
+                    <span>Share: {revenueShare}%</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Summary Table + Tailwind Horizontal Bar Visuals */}
+        <div className="hidden md:grid md:grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Clean Summary Table */}
           <div className="xl:col-span-7 overflow-x-auto border border-slate-200 rounded-lg">
             <table className="w-full text-left border-collapse text-xs">
@@ -970,11 +1218,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         </div>
       </section>
 
-      {/* Search, Date Filter & Action Bar */}
-      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+      {/* Search, Date Filter & Action Bar + Slips Ledger */}
+      <section
+        id="owner-section-ledger"
+        className="scroll-mt-16 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 min-w-0"
+      >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 flex-1">
-            <div className="relative flex-1 min-w-[220px]">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 sm:min-w-[220px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <label htmlFor="owner-search" className="sr-only">
                 Search ledger
@@ -985,31 +1236,35 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search Vehicle, Customer, Product, S.No..."
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className="w-full min-h-[44px] md:min-h-0 pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <label htmlFor="owner-date-from" className="text-xs font-medium text-slate-600">
-                From
-              </label>
-              <input
-                id="owner-date-from"
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                className="px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
-              />
-              <label htmlFor="owner-date-to" className="text-xs font-medium text-slate-600">
-                To
-              </label>
-              <input
-                id="owner-date-to"
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                className="px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
-              />
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+                <label htmlFor="owner-date-from" className="text-xs font-medium text-slate-600">
+                  From
+                </label>
+                <input
+                  id="owner-date-from"
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="w-full sm:w-auto min-h-[44px] md:min-h-0 px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+                <label htmlFor="owner-date-to" className="text-xs font-medium text-slate-600">
+                  To
+                </label>
+                <input
+                  id="owner-date-to"
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="w-full sm:w-auto min-h-[44px] md:min-h-0 px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
               {(dateFrom || dateTo || search) && (
                 <button
                   type="button"
@@ -1018,7 +1273,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     setDateFrom('');
                     setDateTo('');
                   }}
-                  className="px-2.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 underline"
+                  className="col-span-2 sm:col-span-1 min-h-[44px] md:min-h-0 px-2.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 underline text-left sm:text-center"
                 >
                   Reset
                 </button>
@@ -1026,11 +1281,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full lg:w-auto">
             <button
               type="button"
               onClick={handlePrintDailyClosingReport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800 whitespace-nowrap"
+              className="hidden md:inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800 whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print Daily Closing Report</span>
@@ -1038,7 +1293,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800 whitespace-nowrap"
+              className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
@@ -1046,7 +1301,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white whitespace-nowrap"
+              className="min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Entry</span>
@@ -1061,8 +1316,150 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           onRefreshPrinters={onRefreshPrinters}
         />
 
-        {/* High-Density Ledger Table */}
-        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+        {/* Mobile Slips Ledger Card List */}
+        <div className="block md:hidden space-y-3">
+          {filtered.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-200 rounded-lg bg-slate-50">
+              No ledger records match the active filter.
+            </div>
+          ) : (
+            filtered.map((t) => (
+              <article
+                key={t.id}
+                className="border border-slate-200 rounded-xl p-3.5 bg-white space-y-3 shadow-2xs"
+              >
+                {/* Card Top Row: S.No, Vehicle No, Sync Badge, Fee */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-slate-500 tabular-nums">
+                        #{t.serialNo}
+                      </span>
+                      <span className="font-mono text-sm font-bold text-slate-900">
+                        {t.vehicleNumber}
+                      </span>
+                      {t.syncStatus === 'synced' ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                          Synced
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-semibold">
+                          Pending
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                      {t.dateStr} · {t.timeStr}
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold tabular-nums shrink-0">
+                    {t.fee} Rs
+                  </div>
+                </div>
+
+                {/* Card Middle Row: Party Name & Commodity */}
+                <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                      <span>Party</span>
+                      <span className="font-urdu leading-[1.4]" dir="rtl">
+                        پارٹی نام
+                      </span>
+                    </div>
+                    <div className="font-semibold text-slate-800 truncate">{t.customerName}</div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                      <span>Commodity</span>
+                      <span className="font-urdu leading-[1.4]" dir="rtl">
+                        جنس
+                      </span>
+                    </div>
+                    <div className="font-semibold text-slate-700 truncate">{t.productName}</div>
+                  </div>
+                </div>
+
+                {/* Card Weight Strip */}
+                <div className="grid grid-cols-3 gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs tabular-nums">
+                  <div>
+                    <div className="text-[10px] text-slate-500 font-medium">1st Wt</div>
+                    <div className="font-mono font-semibold text-slate-800">
+                      {t.firstWeight.toLocaleString()} Kg
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400">
+                      {t.firstWeightTime || t.timeStr}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-500 font-medium">2nd Wt</div>
+                    <div className="font-mono font-semibold text-slate-800">
+                      {t.secondWeight.toLocaleString()} Kg
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400">
+                      {t.secondWeightTime || t.timeStr}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-500 font-medium">Net Wt</div>
+                    <div className="font-mono font-bold text-slate-900">
+                      {t.netWeight.toLocaleString()} Kg
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-600 truncate">
+                      {t.firstWeight > 0 && t.secondWeight > 0
+                        ? formatManKg(t.netWeight, 40)
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Bottom Touch Actions */}
+                <div
+                  className={`grid gap-2 ${
+                    role === 'super_admin' && onDeleteTicket ? 'grid-cols-2' : 'grid-cols-3'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onReprint(t)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>View / Print</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSavePdf(t)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(t)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white hover:bg-slate-50 text-slate-800"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                  {role === 'super_admin' && onDeleteTicket && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(t)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold border border-red-200 rounded-lg bg-red-50 hover:bg-red-100 text-red-700"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+
+        {/* Desktop High-Density Ledger Table */}
+        <div className="hidden md:block w-full overflow-x-auto border border-slate-200 rounded-lg">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -1116,8 +1513,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-slate-900">
                       {t.netWeight.toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
-                      {t.maunds40}
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      {t.firstWeight > 0 && t.secondWeight > 0
+                        ? formatManKg(t.netWeight, 40)
+                        : '—'}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-slate-900">
                       {t.fee}
@@ -1185,9 +1584,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={editor.isNew ? 'Add Ledger Entry' : `Edit Ticket #${editor.serialNo}`}
-          className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-3 sm:p-4"
         >
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 {editor.isNew ? `Add Manual Entry (S.No #${editor.serialNo})` : `Edit Entry (S.No #${editor.serialNo})`}
@@ -1196,14 +1595,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setEditor(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="p-2 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveEditor} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="edit-vehicle" className="block text-xs font-semibold text-slate-700 mb-1">
                     Vehicle Number
@@ -1215,7 +1614,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     onChange={(e) =>
                       setEditor({ ...editor, vehicleNumber: e.target.value.toUpperCase() })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
                   />
                 </div>
                 <div>
@@ -1228,12 +1627,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     min={0}
                     value={editor.fee}
                     onChange={(e) => setEditor({ ...editor, fee: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="edit-customer" className="block text-xs font-semibold text-slate-700 mb-1">
                     Customer
@@ -1243,7 +1642,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     type="text"
                     value={editor.customerName}
                     onChange={(e) => setEditor({ ...editor, customerName: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
@@ -1255,12 +1654,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     type="text"
                     value={editor.productName}
                     onChange={(e) => setEditor({ ...editor, productName: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="edit-w1" className="block text-xs font-semibold text-slate-700 mb-1">
                     1st Weight (Kg)
@@ -1271,7 +1670,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     min={0}
                     value={editor.firstWeight}
                     onChange={(e) => setEditor({ ...editor, firstWeight: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
@@ -1284,12 +1683,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     min={0}
                     value={editor.secondWeight}
                     onChange={(e) => setEditor({ ...editor, secondWeight: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="edit-w1-time" className="block text-xs font-semibold text-slate-700 mb-1">
                     1st Weight Time
@@ -1300,7 +1699,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     value={editor.firstWeightTime}
                     onChange={(e) => setEditor({ ...editor, firstWeightTime: e.target.value })}
                     placeholder="HH:mm"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
@@ -1313,7 +1712,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     value={editor.secondWeightTime}
                     onChange={(e) => setEditor({ ...editor, secondWeightTime: e.target.value })}
                     placeholder="HH:mm"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
@@ -1335,17 +1734,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditor(null)}
-                  className="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50"
+                  className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
+                  className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg"
                 >
                   {editor.isNew ? 'Save Entry' : 'Update Entry'}
                 </button>
@@ -1361,9 +1760,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={`Delete Ticket #${deleteTarget.serialNo}`}
-          className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-3 sm:p-4"
         >
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-xl">
             <h3 className="text-base font-bold text-slate-900">
               Delete Slip #{deleteTarget.serialNo}?
             </h3>
@@ -1373,12 +1772,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               ({deleteTarget.customerName} · Net {deleteTarget.netWeight.toLocaleString()} Kg) from
               the local ledger and queue deletion in Cloud Firestore.
             </p>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
               <button
                 type="button"
                 disabled={isDeletingTicket}
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50"
+                className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
@@ -1394,7 +1793,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     setIsDeletingTicket(false);
                   }
                 }}
-                className="px-4 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg"
+                className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg"
               >
                 {isDeletingTicket ? 'Deleting...' : 'Delete Permanently'}
               </button>

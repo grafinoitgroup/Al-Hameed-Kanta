@@ -4,6 +4,7 @@ import {
   calculateNetWeight,
   calculateMaunds40,
   calculateMaunds37324,
+  formatManKg,
   parseSerialWeight,
   computeLedgerStats,
   filterTickets,
@@ -60,11 +61,16 @@ test('net weight uses absolute subtraction regardless of tare/gross order', () =
   assert.equal(calculateNetWeight(10000, 10000), 0);
 });
 
-test('maund calculations match 40kg and 37.324kg formulas to 2 decimals', () => {
-  assert.equal(calculateMaunds40(12000), '300.00');
-  assert.equal(calculateMaunds37324(12000), '321.51');
-  assert.equal(calculateMaunds40(0), '0.00');
-  assert.equal(calculateMaunds37324(3732.4), '100.00');
+test('maund calculations format whole Man + remaining Kg at 40kg and 37.324kg', () => {
+  assert.equal(formatManKg(8630, 40), '215 Man 30 Kg');
+  assert.equal(formatManKg(8630, 37.324), '231 Man 8 Kg');
+  assert.equal(formatManKg(15, 40), '0 Man 15 Kg');
+  assert.equal(formatManKg(0, 40), '0 Man 0 Kg');
+
+  assert.equal(calculateMaunds40(12000), '300 Man 0 Kg');
+  assert.equal(calculateMaunds37324(12000), '321 Man 19 Kg');
+  assert.equal(calculateMaunds40(0), '0 Man 0 Kg');
+  assert.equal(calculateMaunds37324(3732.4), '100 Man 0 Kg');
 });
 
 test('serial weight parser extracts valid weights from weighbridge streams', () => {
@@ -128,7 +134,7 @@ test('CSV export and JSON backup validation work cleanly', () => {
   const ticket = makeTicket({ vehicleNumber: 'AHK1234', firstWeight: 20000, secondWeight: 12000 });
   const csv = ticketsToCsv([ticket]);
   assert.ok(csv.includes('AHK1234'));
-  assert.ok(csv.includes('200.00'));
+  assert.ok(csv.includes('200 Man 0 Kg'));
 
   const backup = validateBackupJson(JSON.stringify({ tickets: [ticket] }));
   assert.ok(backup);
@@ -217,8 +223,8 @@ test('computeDailyClosingSummary totals today vehicles, net weight, maunds, and 
   const summary = computeDailyClosingSummary(tickets, '2026-04-28');
   assert.equal(summary.totalVehicles, 2);
   assert.equal(summary.totalNetKg, 30000);
-  assert.equal(summary.maunds40, '750.00');
-  assert.equal(summary.maunds37324, '803.77');
+  assert.equal(summary.maunds40, '750 Man 0 Kg');
+  assert.equal(summary.maunds37324, '803 Man 29 Kg');
   assert.equal(summary.totalCash, 900);
 
   const sanitized = sanitizeTicketForFirestore(tickets[0]);
