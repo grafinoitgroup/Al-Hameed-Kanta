@@ -65,6 +65,14 @@ interface SerialPortLike {
 const BAUD_RATE_OPTIONS = [1200, 2400, 4800, 9600, 19200] as const;
 const BAUD_RATE_STORAGE_KEY = 'alhameed_scale_baud_v1';
 
+const SCALE_DIVISOR_OPTIONS = [
+  { value: 1, label: '÷ 1 (Normal)' },
+  { value: 10, label: '÷ 10' },
+  { value: 100, label: '÷ 100' },
+  { value: 1000, label: '÷ 1000' },
+] as const;
+const SCALE_DIVISOR_STORAGE_KEY = 'alhameed_scale_divisor_v1';
+
 function loadSavedBaudRate(): number {
   try {
     const raw = localStorage.getItem(BAUD_RATE_STORAGE_KEY);
@@ -75,43 +83,86 @@ function loadSavedBaudRate(): number {
   }
 }
 
+function loadSavedScaleDivisor(): number {
+  try {
+    const raw = localStorage.getItem(SCALE_DIVISOR_STORAGE_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 1;
+    return SCALE_DIVISOR_OPTIONS.some((opt) => opt.value === parsed) ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
 /**
  * Universal weighbridge indicator parser supporting:
- * - Standard ASCII frames (e.g. "ST,GS,+  1250kg", "wn001250kg", "WT:012450")
- * - Plain numeric lines with \r/\n (e.g. "24500", "+001250")
- * - Reversed Yaohua / Keli frames (e.g. "=005210" or "=052100" -> reversed digits)
+ * - 12-byte STX/ETX Yaohua / Keli frames (\x02 + Sign + 6 weight digits + 1 decimalPos + 2 checksum + \x03)
+ * - Standard ASCII frames (e.g. "ST,GS,+  155.000kg", "wn001250kg", "WT:012450")
+ * - Plain numeric lines with \r/\n (e.g. "155.000", "24500", "+001250")
+ * - Reversed Yaohua / Keli frames (e.g. "=000.551" -> "155.000", "=080000" -> "000080")
+ * Preserves decimal points '.' before parsing with parseFloat.
  */
-function parseUniversalSerialWeight(rawLine: string): number | null {
+function parseUniversalSerialWeightRaw(rawLine: string): number | null {
   if (!rawLine || typeof rawLine !== 'string') return null;
+
+  // 0. 12-byte STX (\x02) ... ETX (\x03) frame (Sign + 6 weight digits + 1 decimalPos + 2 checksum)
+  const stxMatch = rawLine.match(/\x02([+-]?)(\d{6})(\d)[\x20-\x7E]{2}\x03/);
+  if (stxMatch) {
+    if (stxMatch[1] === '-') {
+      return null;
+    }
+    const rawDigits = Number.parseInt(stxMatch[2], 10);
+    const decimalPos = Number.parseInt(stxMatch[3], 10);
+    if (!Number.isFinite(rawDigits) || rawDigits < 0) {
+      return null;
+    }
+    const scaled =
+      decimalPos >= 1 && decimalPos <= 4 ? rawDigits / 10 ** decimalPos : rawDigits;
+    return Math.round(scaled);
+  }
+
   const cleaned = rawLine.replace(/[\x00-\x1F\x7F]/g, ' ').trim();
   if (!cleaned) return null;
 
-  // 1. Reversed Yaohua / Keli format starting with '=' (e.g. "=005210", "=0.0521", "=052100-")
+  // 1. Reversed Yaohua / Keli format starting with '=' (e.g. "=000.551" -> "155.000")
   const yaohuaMatch = cleaned.match(/=\s*([0-9.+-]+)/);
   if (yaohuaMatch) {
     const token = yaohuaMatch[1];
     const reversed = token.split('').reverse().join('');
-    const numMatch = reversed.match(/[-+]?\d+(?:\.\d+)?/);
+    const numMatch = reversed.match(/[-+]?(?:\d+\.?\d*|\.\d+)/);
     if (numMatch) {
       const val = Number.parseFloat(numMatch[0]);
-      if (Number.isFinite(val) && val >= 0 && val <= 200000) {
-        return Math.round(val);
+      if (Number.isFinite(val) && val >= 0) {
+        return val;
       }
     }
   }
 
-  // 2. Standard ASCII formats ("ST,GS,+  1250kg", "wn001250kg") & plain numbers
-  const normalized = cleaned.replace(/,/g, '');
-  const asciiMatch = normalized.match(/(?:^|[^0-9])([+-]?\s*\d+(?:\.\d+)?)(?:\s*kg|\s*lb|\s*$|\b)/i);
-  const fallbackMatch = asciiMatch ?? normalized.match(/[-+]?\s*(\d+(?:\.\d+)?)/);
+  // 2. Standard ASCII formats ("ST,GS,+  155.000kg", "wn001250kg") & plain numbers ("155.000")
+  // Preserve decimal points '.' while stripping thousands commas and splitting field commas
+  const normalized = cleaned
+    .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
+    .replace(/,/g, ' ');
+  const asciiMatch = normalized.match(
+    /(?:^|[^0-9.])([+-]?\s*(?:\d+(?:\.\d+)?|\.\d+))(?:\s*kg|\s*lb|\s*$|\b)/i
+  );
+  const fallbackMatch = asciiMatch ?? normalized.match(/[-+]?\s*(\d+(?:\.\d+)?|\.\d+)/);
   if (!fallbackMatch) return null;
 
   const numericStr = (fallbackMatch[1] ?? fallbackMatch[0]).replace(/\s+/g, '');
   const parsed = Number.parseFloat(numericStr);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 200000) {
+  if (!Number.isFinite(parsed) || parsed < 0) {
     return null;
   }
-  return Math.round(parsed);
+  return parsed;
+}
+
+function applyScaleDivisor(parsedWeight: number, divisor: number): number | null {
+  const safeDivisor = divisor > 0 ? divisor : 1;
+  const wholeKg = Math.round(parsedWeight / safeDivisor);
+  if (!Number.isFinite(wholeKg) || wholeKg < 0 || wholeKg > 200000) {
+    return null;
+  }
+  return wholeKg;
 }
 
 export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
@@ -154,6 +205,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
 
   // Live Scale / Web Serial state
   const [baudRate, setBaudRate] = useState<number>(() => loadSavedBaudRate());
+  const [scaleDivisor, setScaleDivisor] = useState<number>(() => loadSavedScaleDivisor());
   const [scaleConnected, setScaleConnected] = useState(false);
   const [simulateScale, setSimulateScale] = useState(false);
   const [simBaseWeight, setSimBaseWeight] = useState(24580);
@@ -164,6 +216,12 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const serialPortRef = useRef<SerialPortLike | null>(null);
   const serialReaderRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const readerCancelRef = useRef(false);
+  const scaleDivisorRef = useRef<number>(scaleDivisor);
+  const lastParsedRawWeightRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    scaleDivisorRef.current = scaleDivisor;
+  }, [scaleDivisor]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -287,6 +345,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
   const handleDisconnectSerial = async () => {
     setScaleError('');
     await closeSerialPortCleanly();
+    lastParsedRawWeightRef.current = null;
     setRawSerialData('');
   };
 
@@ -296,6 +355,25 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
       localStorage.setItem(BAUD_RATE_STORAGE_KEY, String(nextBaud));
     } catch {
       // ignore storage errors
+    }
+  };
+
+  const handleScaleDivisorChange = (nextDivisor: number) => {
+    const validDivisor = SCALE_DIVISOR_OPTIONS.some((opt) => opt.value === nextDivisor)
+      ? nextDivisor
+      : 1;
+    setScaleDivisor(validDivisor);
+    scaleDivisorRef.current = validDivisor;
+    try {
+      localStorage.setItem(SCALE_DIVISOR_STORAGE_KEY, String(validDivisor));
+    } catch {
+      // ignore storage errors
+    }
+    if (scaleConnected && lastParsedRawWeightRef.current !== null) {
+      const recalculated = applyScaleDivisor(lastParsedRawWeightRef.current, validDivisor);
+      if (recalculated !== null) {
+        setLiveWeight(recalculated);
+      }
     }
   };
 
@@ -325,9 +403,21 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
 
       serialPortRef.current = port;
       readerCancelRef.current = false;
+      lastParsedRawWeightRef.current = null;
       setSimulateScale(false);
       setScaleConnected(true);
       setRawSerialData('');
+
+      const applySerialFrame = (frame: string) => {
+        const rawWeight = parseUniversalSerialWeightRaw(frame);
+        if (rawWeight !== null) {
+          lastParsedRawWeightRef.current = rawWeight;
+          const wholeKg = applyScaleDivisor(rawWeight, scaleDivisorRef.current);
+          if (wholeKg !== null) {
+            setLiveWeight(wholeKg);
+          }
+        }
+      };
 
       if (port.readable) {
         if (port.readable.locked) {
@@ -354,7 +444,37 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
               }
 
               buffer += chunkText;
-              const lines = buffer.split(/[\r\n\x02\x03]+/);
+
+              // 1. Detect and extract complete STX (\x02) ... ETX (\x03) frames first
+              let stxIdx = buffer.indexOf('\x02');
+              while (stxIdx !== -1) {
+                const etxIdx = buffer.indexOf('\x03', stxIdx + 1);
+                if (etxIdx === -1) {
+                  // Prevent an unclosed stray \x02 from stalling the buffer indefinitely
+                  if (buffer.length - stxIdx >= 64) {
+                    buffer = buffer.slice(stxIdx + 1);
+                    stxIdx = buffer.indexOf('\x02');
+                    continue;
+                  }
+                  break;
+                }
+                const stxFrame = buffer.slice(stxIdx, etxIdx + 1);
+                const cleanStxDebug = stxFrame.replace(/[\x00-\x1F\x7F]/g, '').trim();
+                if (cleanStxDebug) {
+                  setRawSerialData(cleanStxDebug);
+                }
+                applySerialFrame(stxFrame);
+                buffer = buffer.slice(etxIdx + 1);
+                stxIdx = buffer.indexOf('\x02');
+              }
+
+              // If an incomplete \x02 frame is buffered waiting for \x03, do not run fallback splits on it
+              if (buffer.includes('\x02')) {
+                continue;
+              }
+
+              // 2. Fallback to line-based (\r/\n) and '=' parsers when not inside an STX/ETX frame
+              const lines = buffer.split(/[\r\n]+/);
               buffer = lines.pop() ?? '';
 
               for (const line of lines) {
@@ -362,17 +482,32 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                 if (cleanLine) {
                   setRawSerialData(cleanLine);
                 }
-                const parsed = parseUniversalSerialWeight(line);
-                if (parsed !== null) {
-                  setLiveWeight(parsed);
+                applySerialFrame(line);
+              }
+
+              // Handle continuous '=' Yaohua/Keli streams without \r/\n delimiters
+              if (buffer.includes('=')) {
+                const eqParts = buffer.split('=');
+                if (eqParts.length > 2) {
+                  for (let i = 1; i < eqParts.length - 1; i += 1) {
+                    const eqFrame = `=${eqParts[i]}`;
+                    setRawSerialData(eqFrame.trim());
+                    applySerialFrame(eqFrame);
+                  }
+                  buffer = `=${eqParts[eqParts.length - 1]}`;
                 }
+              }
+
+              if (buffer.length > 128) {
+                buffer = buffer.slice(-128);
               }
 
               // Also inspect remaining buffer for continuous indicators without delimiters
               if (buffer.trim()) {
-                const partialParsed = parseUniversalSerialWeight(buffer);
-                if (partialParsed !== null && /(?:kg|=|\d{4,})/i.test(buffer)) {
-                  setLiveWeight(partialParsed);
+                const isCompleteEq = /^=\s*[0-9.+-]{6,}$/.test(buffer.trim()) && !buffer.trim().endsWith('.');
+                const isCompleteAscii = /(?:kg|lb)\s*$/i.test(buffer.trim());
+                if (isCompleteEq || isCompleteAscii) {
+                  applySerialFrame(buffer);
                 }
               }
             }
@@ -719,7 +854,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                 </button>
               )}
 
-              <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                 <select
                   aria-label="Baud Rate"
                   value={baudRate}
@@ -734,6 +869,20 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                   ))}
                 </select>
 
+                <select
+                  aria-label="Unit / Divisor"
+                  title="Unit / Divisor"
+                  value={scaleDivisor}
+                  onChange={(e) => handleScaleDivisorChange(Number(e.target.value))}
+                  className="w-full sm:w-auto px-2.5 py-2.5 min-h-[44px] rounded-lg text-xs font-mono font-semibold border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                >
+                  {SCALE_DIVISOR_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
                 <button
                   type="button"
                   aria-pressed={simulateScale}
@@ -741,7 +890,7 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
                     setScaleError('');
                     setSimulateScale((prev) => !prev);
                   }}
-                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                  className={`col-span-2 sm:col-span-1 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
                     simulateScale
                       ? 'bg-slate-900 border-slate-900 text-white'
                       : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
@@ -784,7 +933,10 @@ export const WeighingTerminal: React.FC<WeighingTerminalProps> = ({
             </div>
           ) : (
             <div className="text-xs text-slate-500">
-              Serial Port: <span className="font-mono text-slate-700">{baudRate} baud · 8N1</span>
+              Serial Port:{' '}
+              <span className="font-mono text-slate-700">
+                {baudRate} baud · 8N1{scaleDivisor > 1 ? ` · ÷${scaleDivisor}` : ''}
+              </span>
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import type {
   AuditLogEntry,
   AuthSession,
+  OrientationOption,
   PaperSizeOption,
   PendingVehicle,
   StationSettings,
@@ -13,7 +14,6 @@ import {
   formatIsoDate,
   formatTicketDate,
   generateTicketSerial,
-  normalizePaperSize,
   parseSerialNumeric,
 } from '../utils/weighingMath';
 
@@ -38,18 +38,46 @@ export interface LocalPrinterPrefs {
 }
 
 export interface ReceiptLayoutPrefs {
+  paperSize: PaperSizeOption;
+  orientation: OrientationOption;
   receiptFontScale: number;
   receiptWidthMm: number;
   receiptHeightMm: number;
-  receiptMarginMm: number;
+  marginTopMm: number;
+  marginBottomMm: number;
+  marginLeftMm: number;
+  marginRightMm: number;
 }
 
 export const DEFAULT_RECEIPT_LAYOUT: ReceiptLayoutPrefs = {
+  paperSize: 'A4',
+  orientation: 'portrait',
   receiptFontScale: 120,
   receiptWidthMm: 210,
   receiptHeightMm: 148,
-  receiptMarginMm: 5,
+  marginTopMm: 5,
+  marginBottomMm: 5,
+  marginLeftMm: 5,
+  marginRightMm: 5,
 };
+
+export function normalizeReceiptPaperSize(value: unknown): PaperSizeOption {
+  if (
+    value === 'A4' ||
+    value === 'A5' ||
+    value === 'Thermal80mm' ||
+    value === 'Custom' ||
+    value === 'Half-A4' ||
+    value === 'Letter'
+  ) {
+    return value;
+  }
+  return 'A4';
+}
+
+export function normalizeOrientation(value: unknown): OrientationOption {
+  return value === 'landscape' ? 'landscape' : 'portrait';
+}
 
 function clampLayoutValue(value: unknown, min: number, max: number, fallback: number): number {
   const num = typeof value === 'number' ? value : Number(value);
@@ -58,43 +86,70 @@ function clampLayoutValue(value: unknown, min: number, max: number, fallback: nu
 }
 
 export function normalizeReceiptLayoutPrefs(
-  prefs?: Partial<ReceiptLayoutPrefs> | null
+  prefs?: (Partial<ReceiptLayoutPrefs> & { receiptMarginMm?: number }) | null
 ): ReceiptLayoutPrefs {
+  const legacyMargin =
+    prefs?.receiptMarginMm !== undefined
+      ? clampLayoutValue(prefs.receiptMarginMm, 0, 40, DEFAULT_RECEIPT_LAYOUT.marginTopMm)
+      : undefined;
+
   return {
+    paperSize: normalizeReceiptPaperSize(prefs?.paperSize),
+    orientation: normalizeOrientation(prefs?.orientation),
     receiptFontScale: clampLayoutValue(
       prefs?.receiptFontScale,
-      80,
-      160,
+      70,
+      180,
       DEFAULT_RECEIPT_LAYOUT.receiptFontScale
     ),
     receiptWidthMm: clampLayoutValue(
       prefs?.receiptWidthMm,
-      140,
-      210,
+      40,
+      400,
       DEFAULT_RECEIPT_LAYOUT.receiptWidthMm
     ),
     receiptHeightMm: clampLayoutValue(
       prefs?.receiptHeightMm,
-      95,
-      148,
+      40,
+      400,
       DEFAULT_RECEIPT_LAYOUT.receiptHeightMm
     ),
-    receiptMarginMm: clampLayoutValue(
-      prefs?.receiptMarginMm,
+    marginTopMm: clampLayoutValue(
+      prefs?.marginTopMm,
       0,
-      20,
-      DEFAULT_RECEIPT_LAYOUT.receiptMarginMm
+      40,
+      legacyMargin ?? DEFAULT_RECEIPT_LAYOUT.marginTopMm
+    ),
+    marginBottomMm: clampLayoutValue(
+      prefs?.marginBottomMm,
+      0,
+      40,
+      legacyMargin ?? DEFAULT_RECEIPT_LAYOUT.marginBottomMm
+    ),
+    marginLeftMm: clampLayoutValue(
+      prefs?.marginLeftMm,
+      0,
+      40,
+      legacyMargin ?? DEFAULT_RECEIPT_LAYOUT.marginLeftMm
+    ),
+    marginRightMm: clampLayoutValue(
+      prefs?.marginRightMm,
+      0,
+      40,
+      legacyMargin ?? DEFAULT_RECEIPT_LAYOUT.marginRightMm
     ),
   };
 }
 
 export function loadReceiptLayoutPrefs(): ReceiptLayoutPrefs {
-  const saved = readLocalJson<Partial<ReceiptLayoutPrefs>>(LS_KEYS.RECEIPT_LAYOUT);
+  const saved = readLocalJson<Partial<ReceiptLayoutPrefs> & { receiptMarginMm?: number }>(
+    LS_KEYS.RECEIPT_LAYOUT
+  );
   return normalizeReceiptLayoutPrefs(saved);
 }
 
 export function saveReceiptLayoutPrefs(
-  prefs: Partial<ReceiptLayoutPrefs>
+  prefs: Partial<ReceiptLayoutPrefs> & { receiptMarginMm?: number }
 ): ReceiptLayoutPrefs {
   const current = loadReceiptLayoutPrefs();
   const next = normalizeReceiptLayoutPrefs({
@@ -109,7 +164,7 @@ export function loadPrinterPrefs(): LocalPrinterPrefs {
   const saved = readLocalJson<Partial<LocalPrinterPrefs>>(LS_KEYS.PRINTER_PREFS);
   return {
     printerName: typeof saved?.printerName === 'string' ? saved.printerName : '',
-    paperSize: normalizePaperSize(saved?.paperSize),
+    paperSize: normalizeReceiptPaperSize(saved?.paperSize),
   };
 }
 
@@ -119,7 +174,9 @@ export function savePrinterPrefs(prefs: Partial<LocalPrinterPrefs>): LocalPrinte
     printerName:
       typeof prefs.printerName === 'string' ? prefs.printerName : current.printerName,
     paperSize:
-      prefs.paperSize !== undefined ? normalizePaperSize(prefs.paperSize) : current.paperSize,
+      prefs.paperSize !== undefined
+        ? normalizeReceiptPaperSize(prefs.paperSize)
+        : current.paperSize,
   };
   writeLocalJson(LS_KEYS.PRINTER_PREFS, next);
   return next;
@@ -145,11 +202,16 @@ export const DEFAULT_SETTINGS: StationSettings = {
     super_admin: '8585',
   },
   printerName: '',
-  paperSize: 'A4',
+  paperSize: DEFAULT_RECEIPT_LAYOUT.paperSize,
+  orientation: DEFAULT_RECEIPT_LAYOUT.orientation,
   receiptFontScale: DEFAULT_RECEIPT_LAYOUT.receiptFontScale,
   receiptWidthMm: DEFAULT_RECEIPT_LAYOUT.receiptWidthMm,
   receiptHeightMm: DEFAULT_RECEIPT_LAYOUT.receiptHeightMm,
-  receiptMarginMm: DEFAULT_RECEIPT_LAYOUT.receiptMarginMm,
+  receiptMarginMm: DEFAULT_RECEIPT_LAYOUT.marginTopMm,
+  marginTopMm: DEFAULT_RECEIPT_LAYOUT.marginTopMm,
+  marginBottomMm: DEFAULT_RECEIPT_LAYOUT.marginBottomMm,
+  marginLeftMm: DEFAULT_RECEIPT_LAYOUT.marginLeftMm,
+  marginRightMm: DEFAULT_RECEIPT_LAYOUT.marginRightMm,
   updatedAt: new Date().toISOString(),
 };
 
@@ -434,13 +496,13 @@ export async function loadInitialKantaState(): Promise<HydratedKantaState> {
   const resolvedSettings: StationSettings = {
     ...DEFAULT_SETTINGS,
     ...(existingSettings ?? {}),
+    ...resolvedLayout,
     printerName: printerPrefs.printerName || existingSettings?.printerName || '',
-    paperSize: normalizePaperSize(
+    paperSize: normalizeReceiptPaperSize(
       localStorage.getItem(LS_KEYS.PRINTER_PREFS)
         ? printerPrefs.paperSize
-        : existingSettings?.paperSize
+        : resolvedLayout.paperSize
     ),
-    ...resolvedLayout,
     pins: isLegacyDefaults
       ? DEFAULT_SETTINGS.pins
       : {
@@ -477,17 +539,22 @@ export async function saveAuditLogs(logs: AuditLogEntry[]): Promise<void> {
 }
 
 export async function saveSettings(settings: StationSettings): Promise<void> {
-  if (
-    settings.receiptFontScale !== undefined ||
-    settings.receiptWidthMm !== undefined ||
-    settings.receiptHeightMm !== undefined ||
-    settings.receiptMarginMm !== undefined
-  ) {
-    saveReceiptLayoutPrefs({
-      receiptFontScale: settings.receiptFontScale,
-      receiptWidthMm: settings.receiptWidthMm,
-      receiptHeightMm: settings.receiptHeightMm,
-      receiptMarginMm: settings.receiptMarginMm,
+  saveReceiptLayoutPrefs({
+    paperSize: settings.paperSize,
+    orientation: settings.orientation,
+    receiptFontScale: settings.receiptFontScale,
+    receiptWidthMm: settings.receiptWidthMm,
+    receiptHeightMm: settings.receiptHeightMm,
+    receiptMarginMm: settings.receiptMarginMm,
+    marginTopMm: settings.marginTopMm,
+    marginBottomMm: settings.marginBottomMm,
+    marginLeftMm: settings.marginLeftMm,
+    marginRightMm: settings.marginRightMm,
+  });
+  if (settings.paperSize !== undefined || settings.printerName !== undefined) {
+    savePrinterPrefs({
+      printerName: settings.printerName,
+      paperSize: settings.paperSize,
     });
   }
   writeLocalJson(LS_KEYS.SETTINGS, settings);

@@ -23,9 +23,19 @@ export interface ReceiptSlipData {
 
 export async function printSlipDocument(options?: SilentPrintOptions): Promise<void> {
   if (window.electronAPI?.silentPrint) {
+    const savedLayout = loadReceiptLayoutPrefs();
+    const resolvedDevice = options?.deviceName ?? options?.printerName ?? '';
+    const resolvedLandscape =
+      options?.landscape !== undefined
+        ? Boolean(options.landscape)
+        : savedLayout.orientation === 'landscape';
     await window.electronAPI.silentPrint({
-      printerName: options?.printerName ?? '',
-      paperSize: options?.paperSize ?? 'A4',
+      printerName: resolvedDevice,
+      deviceName: resolvedDevice,
+      paperSize: options?.paperSize ?? savedLayout.paperSize ?? 'A4',
+      landscape: resolvedLandscape,
+      receiptWidthMm: options?.receiptWidthMm ?? savedLayout.receiptWidthMm,
+      receiptHeightMm: options?.receiptHeightMm ?? savedLayout.receiptHeightMm,
     });
   } else {
     window.print();
@@ -52,21 +62,85 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
 
   const fallbackLayout = loadReceiptLayoutPrefs();
   const layout = normalizeReceiptLayoutPrefs({
+    paperSize: settings.paperSize ?? fallbackLayout.paperSize,
+    orientation: settings.orientation ?? fallbackLayout.orientation,
     receiptFontScale: settings.receiptFontScale ?? fallbackLayout.receiptFontScale,
     receiptWidthMm: settings.receiptWidthMm ?? fallbackLayout.receiptWidthMm,
     receiptHeightMm: settings.receiptHeightMm ?? fallbackLayout.receiptHeightMm,
-    receiptMarginMm: settings.receiptMarginMm ?? fallbackLayout.receiptMarginMm,
+    receiptMarginMm: settings.receiptMarginMm,
+    marginTopMm: settings.marginTopMm ?? fallbackLayout.marginTopMm,
+    marginBottomMm: settings.marginBottomMm ?? fallbackLayout.marginBottomMm,
+    marginLeftMm: settings.marginLeftMm ?? fallbackLayout.marginLeftMm,
+    marginRightMm: settings.marginRightMm ?? fallbackLayout.marginRightMm,
   });
   const fontScale = layout.receiptFontScale / 100;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const styleId = 'receipt-dynamic-print-style';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+    }
+    const cssPageSize =
+      layout.paperSize === 'Custom' ||
+      layout.paperSize === 'Thermal80mm' ||
+      layout.paperSize === 'Half-A4'
+        ? `${layout.receiptWidthMm}mm ${layout.receiptHeightMm}mm`
+        : `${layout.paperSize} ${layout.orientation}`;
+
+    styleEl.textContent = `@media print {
+  @page {
+    size: ${cssPageSize} !important;
+    margin: 0 !important;
+  }
+  #print-only-portal .receipt-paper,
+  #test-print-only-portal .receipt-paper {
+    width: ${layout.receiptWidthMm}mm !important;
+    min-height: ${layout.receiptHeightMm}mm !important;
+    height: ${layout.receiptHeightMm}mm !important;
+    padding: ${layout.marginTopMm}mm ${layout.marginRightMm}mm ${layout.marginBottomMm}mm ${layout.marginLeftMm}mm !important;
+    margin: 0 !important;
+    top: 0 !important;
+    left: 0 !important;
+    font-size: ${layout.receiptFontScale}% !important;
+    zoom: 1 !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+}`;
+    // Always ensure our dynamic print style sits last in <head> to override static page defaults
+    document.head.appendChild(styleEl);
+  }, [
+    layout.paperSize,
+    layout.orientation,
+    layout.receiptWidthMm,
+    layout.receiptHeightMm,
+    layout.marginTopMm,
+    layout.marginRightMm,
+    layout.marginBottomMm,
+    layout.marginLeftMm,
+    layout.receiptFontScale,
+  ]);
 
   const receiptStyle = {
     '--receipt-width-mm': `${layout.receiptWidthMm}mm`,
     '--receipt-height-mm': `${layout.receiptHeightMm}mm`,
-    '--receipt-margin-mm': `${layout.receiptMarginMm}mm`,
+    '--receipt-margin-top-mm': `${layout.marginTopMm}mm`,
+    '--receipt-margin-right-mm': `${layout.marginRightMm}mm`,
+    '--receipt-margin-bottom-mm': `${layout.marginBottomMm}mm`,
+    '--receipt-margin-left-mm': `${layout.marginLeftMm}mm`,
     '--receipt-font-scale': String(fontScale),
     width: `${layout.receiptWidthMm}mm`,
     minHeight: `${layout.receiptHeightMm}mm`,
-    padding: `${layout.receiptMarginMm}mm`,
+    height: `${layout.receiptHeightMm}mm`,
+    padding: `${layout.marginTopMm}mm ${layout.marginRightMm}mm ${layout.marginBottomMm}mm ${layout.marginLeftMm}mm`,
+    fontSize: `${layout.receiptFontScale}%`,
+    margin: 0,
+    boxSizing: 'border-box',
   } as React.CSSProperties;
 
   return (
@@ -74,7 +148,7 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
       dir="ltr"
       data-testid="receipt-slip"
       style={receiptStyle}
-      className={`receipt-paper bg-white text-black flex flex-col justify-between select-none ${className}`}
+      className={`receipt-paper bg-white text-black flex flex-col justify-between select-none print:m-0 print:top-0 print:left-0 print:break-after-avoid ${className}`}
     >
       {/* 1. Top Header Row (3-Column Borderless Header) */}
       <div className="grid grid-cols-[0.9fr_1.15fr_1.85fr] items-center gap-2 pb-1.5">
@@ -489,10 +563,16 @@ export const ResponsiveReceiptPreview: React.FC<ReceiptSlipProps> = ({
 
   const fallbackLayout = loadReceiptLayoutPrefs();
   const layout = normalizeReceiptLayoutPrefs({
+    paperSize: settings.paperSize ?? fallbackLayout.paperSize,
+    orientation: settings.orientation ?? fallbackLayout.orientation,
     receiptFontScale: settings.receiptFontScale ?? fallbackLayout.receiptFontScale,
     receiptWidthMm: settings.receiptWidthMm ?? fallbackLayout.receiptWidthMm,
     receiptHeightMm: settings.receiptHeightMm ?? fallbackLayout.receiptHeightMm,
-    receiptMarginMm: settings.receiptMarginMm ?? fallbackLayout.receiptMarginMm,
+    receiptMarginMm: settings.receiptMarginMm,
+    marginTopMm: settings.marginTopMm ?? fallbackLayout.marginTopMm,
+    marginBottomMm: settings.marginBottomMm ?? fallbackLayout.marginBottomMm,
+    marginLeftMm: settings.marginLeftMm ?? fallbackLayout.marginLeftMm,
+    marginRightMm: settings.marginRightMm ?? fallbackLayout.marginRightMm,
   });
 
   useEffect(() => {
@@ -535,9 +615,14 @@ export const ResponsiveReceiptPreview: React.FC<ReceiptSlipProps> = ({
     if (slipWrapRef.current) observer.observe(slipWrapRef.current);
     return () => observer.disconnect();
   }, [
+    layout.paperSize,
+    layout.orientation,
     layout.receiptWidthMm,
     layout.receiptHeightMm,
-    layout.receiptMarginMm,
+    layout.marginTopMm,
+    layout.marginBottomMm,
+    layout.marginLeftMm,
+    layout.marginRightMm,
     layout.receiptFontScale,
     data,
   ]);

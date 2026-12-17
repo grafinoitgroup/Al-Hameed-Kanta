@@ -90,7 +90,15 @@ export interface RolePins {
   super_admin: string;
 }
 
-export type PaperSizeOption = 'A4' | 'Half-A4' | 'A5' | 'Letter';
+export type PaperSizeOption =
+  | 'A4'
+  | 'A5'
+  | 'Thermal80mm'
+  | 'Custom'
+  | 'Half-A4'
+  | 'Letter';
+
+export type OrientationOption = 'portrait' | 'landscape';
 
 export interface PrinterInfo {
   name: string;
@@ -100,7 +108,11 @@ export interface PrinterInfo {
 
 export interface SilentPrintOptions {
   printerName?: string;
+  deviceName?: string;
   paperSize?: PaperSizeOption;
+  landscape?: boolean;
+  receiptWidthMm?: number;
+  receiptHeightMm?: number;
 }
 
 export interface StationSettings {
@@ -120,10 +132,15 @@ export interface StationSettings {
   pins: RolePins;
   printerName?: string;
   paperSize?: PaperSizeOption;
+  orientation?: OrientationOption;
   receiptFontScale?: number;
   receiptWidthMm?: number;
   receiptHeightMm?: number;
   receiptMarginMm?: number;
+  marginTopMm?: number;
+  marginBottomMm?: number;
+  marginLeftMm?: number;
+  marginRightMm?: number;
   updatedAt: string;
 }
 

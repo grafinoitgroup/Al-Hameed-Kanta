@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
   Database,
   Download,
+  Printer,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -12,6 +14,8 @@ import {
 } from 'lucide-react';
 import type {
   AuditLogEntry,
+  OrientationOption,
+  PaperSizeOption,
   PendingVehicle,
   StationSettings,
   TicketRecord,
@@ -20,9 +24,12 @@ import {
   compareSerialDesc,
   filterTickets,
   formatIsoDate,
+  formatTicketDate,
+  formatTicketTime,
   ticketsToCsv,
   validateBackupJson,
 } from '../utils/weighingMath';
+import { ReceiptSlip, printSlipDocument, type ReceiptSlipData } from './ReceiptSlip';
 
 import {
   DEFAULT_RECEIPT_LAYOUT,
@@ -91,10 +98,16 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
     return {
       ...settings,
       ...normalizeReceiptLayoutPrefs({
+        paperSize: settings.paperSize ?? fallbackLayout.paperSize,
+        orientation: settings.orientation ?? fallbackLayout.orientation,
         receiptFontScale: settings.receiptFontScale ?? fallbackLayout.receiptFontScale,
         receiptWidthMm: settings.receiptWidthMm ?? fallbackLayout.receiptWidthMm,
         receiptHeightMm: settings.receiptHeightMm ?? fallbackLayout.receiptHeightMm,
-        receiptMarginMm: settings.receiptMarginMm ?? fallbackLayout.receiptMarginMm,
+        receiptMarginMm: settings.receiptMarginMm,
+        marginTopMm: settings.marginTopMm ?? fallbackLayout.marginTopMm,
+        marginBottomMm: settings.marginBottomMm ?? fallbackLayout.marginBottomMm,
+        marginLeftMm: settings.marginLeftMm ?? fallbackLayout.marginLeftMm,
+        marginRightMm: settings.marginRightMm ?? fallbackLayout.marginRightMm,
       }),
     };
   });
@@ -108,6 +121,7 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRunningDiag, setIsRunningDiag] = useState(false);
   const [diagReport, setDiagReport] = useState<SyncDiagnosticReport | null>(null);
+  const [testPrintSlip, setTestPrintSlip] = useState<ReceiptSlipData | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleRunDiagnostics = async () => {
@@ -120,23 +134,155 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
     }
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
-    e.preventDefault();
+  const applyPaperSizePreset = (nextPaperSize: PaperSizeOption, currentOrientation: OrientationOption) => {
+    setForm((prev) => {
+      if (nextPaperSize === 'A4') {
+        return {
+          ...prev,
+          paperSize: 'A4',
+          receiptWidthMm: currentOrientation === 'landscape' ? 297 : 210,
+          receiptHeightMm: currentOrientation === 'landscape' ? 210 : 148,
+        };
+      }
+      if (nextPaperSize === 'A5') {
+        return {
+          ...prev,
+          paperSize: 'A5',
+          receiptWidthMm: currentOrientation === 'landscape' ? 210 : 148,
+          receiptHeightMm: currentOrientation === 'landscape' ? 148 : 210,
+        };
+      }
+      if (nextPaperSize === 'Thermal80mm') {
+        return {
+          ...prev,
+          paperSize: 'Thermal80mm',
+          receiptWidthMm: 80,
+          receiptHeightMm: 148,
+        };
+      }
+      return {
+        ...prev,
+        paperSize: nextPaperSize,
+      };
+    });
+  };
+
+  const handleOrientationChange = (nextOrientation: OrientationOption) => {
+    setForm((prev) => {
+      const paper = prev.paperSize ?? 'A4';
+      if (paper === 'A4') {
+        return {
+          ...prev,
+          orientation: nextOrientation,
+          receiptWidthMm: nextOrientation === 'landscape' ? 297 : 210,
+          receiptHeightMm: nextOrientation === 'landscape' ? 210 : 148,
+        };
+      }
+      if (paper === 'A5') {
+        return {
+          ...prev,
+          orientation: nextOrientation,
+          receiptWidthMm: nextOrientation === 'landscape' ? 210 : 148,
+          receiptHeightMm: nextOrientation === 'landscape' ? 148 : 210,
+        };
+      }
+      return {
+        ...prev,
+        orientation: nextOrientation,
+      };
+    });
+  };
+
+  const handleResetPrintDefaults = () => {
+    setForm((prev) => ({
+      ...prev,
+      ...DEFAULT_RECEIPT_LAYOUT,
+      receiptMarginMm: DEFAULT_RECEIPT_LAYOUT.marginTopMm,
+    }));
+    setFeedback('Reset print settings to A4 Portrait Half-Page defaults. Click Save Configuration to persist.');
+  };
+
+  const handleTestPrint = () => {
+    const now = new Date();
+    const nowTime = formatTicketTime(now);
+    const sampleSlip: ReceiptSlipData = {
+      serialNo: 1001,
+      vehicleNumber: 'AHK-1234',
+      customerName: 'بسم اللہ رائس ملز',
+      productName: 'گندم / Wheat',
+      firstWeight: 28450,
+      secondWeight: 12150,
+      fee: Number(form.defaultFee) || 0,
+      dateStr: formatTicketDate(now),
+      timeStr: nowTime,
+      firstWeightTime: nowTime,
+      secondWeightTime: nowTime,
+    };
+
     const layout = saveReceiptLayoutPrefs({
+      paperSize: form.paperSize,
+      orientation: form.orientation,
       receiptFontScale: form.receiptFontScale,
       receiptWidthMm: form.receiptWidthMm,
       receiptHeightMm: form.receiptHeightMm,
-      receiptMarginMm: form.receiptMarginMm,
+      marginTopMm: form.marginTopMm,
+      marginBottomMm: form.marginBottomMm,
+      marginLeftMm: form.marginLeftMm,
+      marginRightMm: form.marginRightMm,
+    });
+    const normalizedForm: StationSettings = {
+      ...form,
+      ...layout,
+      receiptMarginMm: layout.marginTopMm,
+    };
+
+    setTestPrintSlip(sampleSlip);
+    document.body.classList.add('printing-test-receipt');
+
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        printSlipDocument({
+          printerName: normalizedForm.printerName ?? '',
+          deviceName: normalizedForm.printerName ?? '',
+          paperSize: normalizedForm.paperSize ?? 'A4',
+          landscape: normalizedForm.orientation === 'landscape',
+          receiptWidthMm: normalizedForm.receiptWidthMm,
+          receiptHeightMm: normalizedForm.receiptHeightMm,
+        })
+          .catch(() => {
+            window.print();
+          })
+          .finally(() => {
+            document.body.classList.remove('printing-test-receipt');
+            setTestPrintSlip(null);
+          });
+      }, 80);
+    });
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    const layout = saveReceiptLayoutPrefs({
+      paperSize: form.paperSize,
+      orientation: form.orientation,
+      receiptFontScale: form.receiptFontScale,
+      receiptWidthMm: form.receiptWidthMm,
+      receiptHeightMm: form.receiptHeightMm,
+      marginTopMm: form.marginTopMm,
+      marginBottomMm: form.marginBottomMm,
+      marginLeftMm: form.marginLeftMm,
+      marginRightMm: form.marginRightMm,
     });
     const nextSettings: StationSettings = {
       ...form,
       ...layout,
+      receiptMarginMm: layout.marginTopMm,
       defaultFee: Number(form.defaultFee) || 0,
       updatedAt: new Date().toISOString(),
     };
     setForm(nextSettings);
     onUpdateSettings(nextSettings);
-    setFeedback('Station receipt settings, A5 layout & PINs saved.');
+    setFeedback('Receipt print settings, station branding & PINs saved.');
   };
 
   const handleDownloadJsonBackup = () => {
@@ -614,32 +760,117 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
             </div>
           </div>
 
-          {/* Receipt Size, Font & A5 Margin Settings Card */}
+          {/* Receipt Print Settings Card */}
           <div className="border border-slate-200 bg-slate-50/70 rounded-xl p-4 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  Receipt Size, Font &amp; A5 Margin Settings
+                  Receipt Print Settings
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Tune receipt dimensions, Urdu/English text scale, and page margins for A5 or A4 printers.
+                  Configure paper size, portrait/landscape orientation, dimensions, font size, and 4-side margins.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setForm((prev) => ({
-                    ...prev,
-                    ...DEFAULT_RECEIPT_LAYOUT,
-                  }))
-                }
-                className="w-full sm:w-auto inline-flex items-center justify-center px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-slate-900 bg-white hover:bg-slate-900 hover:text-white text-slate-900 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                Full A5 (210×148mm)
-              </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetPrintDefaults}
+                  className="inline-flex items-center justify-center px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Reset to A4 Portrait Half-Page
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestPrint}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Test Print</span>
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Row 1: Paper Size, Orientation, Width, Height, Font Size */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div>
+                <label htmlFor="cfg-paper-size" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Paper Size
+                </label>
+                <select
+                  id="cfg-paper-size"
+                  value={
+                    form.paperSize === 'A5' ||
+                    form.paperSize === 'Thermal80mm' ||
+                    form.paperSize === 'Custom'
+                      ? form.paperSize
+                      : 'A4'
+                  }
+                  onChange={(e) =>
+                    applyPaperSizePreset(
+                      e.target.value as PaperSizeOption,
+                      form.orientation ?? DEFAULT_RECEIPT_LAYOUT.orientation
+                    )
+                  }
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                >
+                  <option value="A4">A4</option>
+                  <option value="A5">A5</option>
+                  <option value="Thermal80mm">80mm Thermal</option>
+                  <option value="Custom">Custom</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="cfg-orientation" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Orientation
+                </label>
+                <select
+                  id="cfg-orientation"
+                  value={form.orientation ?? DEFAULT_RECEIPT_LAYOUT.orientation}
+                  onChange={(e) => handleOrientationChange(e.target.value as OrientationOption)}
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                >
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Landscape</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="cfg-width-mm" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Receipt Width (mm)
+                </label>
+                <input
+                  id="cfg-width-mm"
+                  aria-label="Receipt Width (mm)"
+                  type="number"
+                  min={40}
+                  max={400}
+                  value={form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}
+                  onChange={(e) =>
+                    setForm({ ...form, receiptWidthMm: Number(e.target.value) || 40 })
+                  }
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="cfg-height-mm" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Receipt Height (mm)
+                </label>
+                <input
+                  id="cfg-height-mm"
+                  aria-label="Receipt Height (mm)"
+                  type="number"
+                  min={40}
+                  max={400}
+                  value={form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}
+                  onChange={(e) =>
+                    setForm({ ...form, receiptHeightMm: Number(e.target.value) || 40 })
+                  }
+                  className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
+                />
+              </div>
+
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label htmlFor="cfg-font-scale" className="text-xs font-semibold text-slate-700">
@@ -653,8 +884,8 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
                   <input
                     id="cfg-font-scale"
                     type="range"
-                    min={80}
-                    max={160}
+                    min={70}
+                    max={180}
                     step={5}
                     value={form.receiptFontScale ?? DEFAULT_RECEIPT_LAYOUT.receiptFontScale}
                     onChange={(e) =>
@@ -665,121 +896,86 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
                   <input
                     aria-label="Font Size Percentage"
                     type="number"
-                    min={80}
-                    max={160}
+                    min={70}
+                    max={180}
                     value={form.receiptFontScale ?? DEFAULT_RECEIPT_LAYOUT.receiptFontScale}
                     onChange={(e) =>
-                      setForm({ ...form, receiptFontScale: Number(e.target.value) || 80 })
+                      setForm({ ...form, receiptFontScale: Number(e.target.value) || 70 })
                     }
-                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
+                    className="w-16 min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums"
                   />
                 </div>
               </div>
+            </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="cfg-width-mm" className="text-xs font-semibold text-slate-700">
-                    Receipt Width (mm)
-                  </label>
-                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
-                    {form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}mm
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="cfg-width-mm"
-                    type="range"
-                    min={140}
-                    max={210}
-                    step={1}
-                    value={form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}
-                    onChange={(e) =>
-                      setForm({ ...form, receiptWidthMm: Number(e.target.value) })
-                    }
-                    className="flex-1 accent-slate-900"
-                  />
-                  <input
-                    aria-label="Receipt Width in mm"
-                    type="number"
-                    min={140}
-                    max={210}
-                    value={form.receiptWidthMm ?? DEFAULT_RECEIPT_LAYOUT.receiptWidthMm}
-                    onChange={(e) =>
-                      setForm({ ...form, receiptWidthMm: Number(e.target.value) || 140 })
-                    }
-                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
-                  />
-                </div>
+            {/* Row 2: 4 Separate Margins (Top, Bottom, Left, Right) */}
+            <div className="pt-2 border-t border-slate-200/80">
+              <div className="text-xs font-semibold text-slate-700 mb-2">
+                Inner Page Margins (mm) · 0–40mm
               </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="cfg-height-mm" className="text-xs font-semibold text-slate-700">
-                    Receipt Height (mm)
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label htmlFor="cfg-margin-top" className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Top Margin (mm)
                   </label>
-                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
-                    {form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}mm
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
                   <input
-                    id="cfg-height-mm"
-                    type="range"
-                    min={95}
-                    max={148}
-                    step={1}
-                    value={form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}
-                    onChange={(e) =>
-                      setForm({ ...form, receiptHeightMm: Number(e.target.value) })
-                    }
-                    className="flex-1 accent-slate-900"
-                  />
-                  <input
-                    aria-label="Receipt Height in mm"
-                    type="number"
-                    min={95}
-                    max={148}
-                    value={form.receiptHeightMm ?? DEFAULT_RECEIPT_LAYOUT.receiptHeightMm}
-                    onChange={(e) =>
-                      setForm({ ...form, receiptHeightMm: Number(e.target.value) || 95 })
-                    }
-                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="cfg-margin-mm" className="text-xs font-semibold text-slate-700">
-                    Page Margin (mm)
-                  </label>
-                  <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
-                    {form.receiptMarginMm ?? DEFAULT_RECEIPT_LAYOUT.receiptMarginMm}mm
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="cfg-margin-mm"
-                    type="range"
-                    min={0}
-                    max={20}
-                    step={1}
-                    value={form.receiptMarginMm ?? DEFAULT_RECEIPT_LAYOUT.receiptMarginMm}
-                    onChange={(e) =>
-                      setForm({ ...form, receiptMarginMm: Number(e.target.value) })
-                    }
-                    className="flex-1 accent-slate-900"
-                  />
-                  <input
-                    aria-label="Page Margin in mm"
+                    id="cfg-margin-top"
                     type="number"
                     min={0}
-                    max={20}
-                    value={form.receiptMarginMm ?? DEFAULT_RECEIPT_LAYOUT.receiptMarginMm}
+                    max={40}
+                    value={form.marginTopMm ?? DEFAULT_RECEIPT_LAYOUT.marginTopMm}
                     onChange={(e) =>
-                      setForm({ ...form, receiptMarginMm: Number(e.target.value) || 0 })
+                      setForm({ ...form, marginTopMm: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })
                     }
-                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white tabular-nums"
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cfg-margin-bottom" className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Bottom Margin (mm)
+                  </label>
+                  <input
+                    id="cfg-margin-bottom"
+                    type="number"
+                    min={0}
+                    max={40}
+                    value={form.marginBottomMm ?? DEFAULT_RECEIPT_LAYOUT.marginBottomMm}
+                    onChange={(e) =>
+                      setForm({ ...form, marginBottomMm: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cfg-margin-left" className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Left Margin (mm)
+                  </label>
+                  <input
+                    id="cfg-margin-left"
+                    type="number"
+                    min={0}
+                    max={40}
+                    value={form.marginLeftMm ?? DEFAULT_RECEIPT_LAYOUT.marginLeftMm}
+                    onChange={(e) =>
+                      setForm({ ...form, marginLeftMm: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cfg-margin-right" className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Right Margin (mm)
+                  </label>
+                  <input
+                    id="cfg-margin-right"
+                    type="number"
+                    min={0}
+                    max={40}
+                    value={form.marginRightMm ?? DEFAULT_RECEIPT_LAYOUT.marginRightMm}
+                    onChange={(e) =>
+                      setForm({ ...form, marginRightMm: Math.max(0, Math.min(40, Number(e.target.value) || 0)) })
+                    }
+                    className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white tabular-nums"
                   />
                 </div>
               </div>
@@ -1203,6 +1399,15 @@ export const DeveloperBackend: React.FC<DeveloperBackendProps> = ({
           </table>
         </div>
       </section>
+
+      {testPrintSlip &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div id="test-print-only-portal" className="hidden">
+            <ReceiptSlip data={testPrintSlip} settings={form} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

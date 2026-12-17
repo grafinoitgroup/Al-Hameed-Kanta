@@ -96,10 +96,18 @@ function startLocalStaticServer() {
   });
 }
 
-function resolveElectronPageSize(paperSize) {
+function resolveElectronPageSize(paperSize, widthMm, heightMm) {
+  if (paperSize === 'Custom' && Number(widthMm) > 0 && Number(heightMm) > 0) {
+    return {
+      width: Math.round(Number(widthMm) * 1000),
+      height: Math.round(Number(heightMm) * 1000)
+    };
+  }
   switch (paperSize) {
     case 'Half-A4':
-      return { width: 210000, height: 95000 };
+      return { width: 210000, height: 148000 };
+    case 'Thermal80mm':
+      return { width: 80000, height: 148000 };
     case 'A5':
       return 'A5';
     case 'Letter':
@@ -188,10 +196,13 @@ async function createWindow() {
     const printConfig = {
       silent: true,
       printBackground: true,
-      pageSize: resolveElectronPageSize(opts.paperSize || 'A4')
+      landscape: Boolean(opts.landscape),
+      margins: { marginType: 'none' },
+      pageSize: resolveElectronPageSize(opts.paperSize || 'A4', opts.receiptWidthMm, opts.receiptHeightMm)
     };
-    if (opts.printerName && String(opts.printerName).trim()) {
-      printConfig.deviceName = String(opts.printerName).trim();
+    const resolvedDevice = opts.deviceName || opts.printerName;
+    if (resolvedDevice && String(resolvedDevice).trim()) {
+      printConfig.deviceName = String(resolvedDevice).trim();
     }
     win.webContents.print(printConfig, (ok) => res(ok));
   }));
