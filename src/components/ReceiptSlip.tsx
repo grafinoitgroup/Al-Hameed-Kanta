@@ -58,7 +58,6 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
   const hasBothWeights = hasFirstWeight && hasSecondWeight;
   const netWeight = hasBothWeights ? calculateNetWeight(data.firstWeight, data.secondWeight) : 0;
   const maunds40 = hasBothWeights ? formatManKg(netWeight, 40) : '—';
-  const maunds37324 = hasBothWeights ? formatManKg(netWeight, 37.324) : '—';
 
   const fallbackLayout = loadReceiptLayoutPrefs();
   const layout = normalizeReceiptLayoutPrefs({
@@ -182,7 +181,7 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
           </div>
         </div>
 
-        {/* Center Column: Heavy Freight Truck Facing Right + Black Trailer Box */}
+        {/* Center Column: Heavy Freight Truck Facing Right (Ink-Saver Outline) */}
         <div className="flex flex-col items-center justify-center">
           <div className="relative w-full max-w-[250px] flex items-center justify-center">
             <svg
@@ -193,19 +192,19 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
               aria-label="Heavy Freight Truck Capacity 80 Ton"
             >
               {/* Chassis frame */}
-              <rect x="8" y="59" width="232" height="5" fill="#000000" />
-              {/* Black Trailer Cargo Box */}
-              <rect x="10" y="6" width="166" height="52" rx="2" fill="#000000" />
+              <rect x="8" y="59" width="232" height="5" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
+              {/* Ink-Saver Outlined Trailer Cargo Box */}
+              <rect x="10" y="6" width="166" height="52" rx="2" fill="#ffffff" stroke="#000000" strokeWidth="2.5" />
               {/* Trailer vertical ribs subtle highlight */}
-              <line x1="16" y1="10" x2="16" y2="54" stroke="#ffffff" strokeWidth="1" strokeOpacity="0.25" />
-              <line x1="170" y1="10" x2="170" y2="54" stroke="#ffffff" strokeWidth="1" strokeOpacity="0.25" />
+              <line x1="16" y1="10" x2="16" y2="54" stroke="#000000" strokeWidth="1" strokeOpacity="0.35" />
+              <line x1="170" y1="10" x2="170" y2="54" stroke="#000000" strokeWidth="1" strokeOpacity="0.35" />
 
-              {/* Urdu Capacity Text Inside Black Trailer */}
+              {/* Urdu Capacity Text Inside Outlined Trailer */}
               <text
                 x="93"
                 y="39"
                 textAnchor="middle"
-                fill="#ffffff"
+                fill="#000000"
                 fontSize="15.5"
                 fontWeight="700"
                 fontFamily="'Noto Nastaliq Urdu', serif"
@@ -215,8 +214,8 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
               </text>
 
               {/* Cab-to-trailer gap & exhaust pipe */}
-              <rect x="179" y="14" width="4" height="45" fill="#000000" />
-              <rect x="178" y="9" width="6" height="5" fill="#000000" />
+              <rect x="179" y="14" width="4" height="45" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
+              <rect x="178" y="9" width="6" height="5" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
 
               {/* Heavy Truck Cab Facing Right */}
               <path
@@ -229,27 +228,30 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
               {/* Cab Windshield */}
               <path
                 d="M196 24 L224 24 L240 38 L196 38 Z"
-                fill="#000000"
+                fill="#ffffff"
+                stroke="#000000"
+                strokeWidth="2"
+                strokeLinejoin="round"
               />
               {/* Cab side grille & bumper */}
-              <rect x="248" y="45" width="16" height="10" fill="#000000" />
-              <rect x="262" y="57" width="10" height="6" fill="#000000" />
+              <rect x="248" y="45" width="16" height="10" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
+              <rect x="262" y="57" width="10" height="6" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
               {/* Fuel tank */}
               <rect x="148" y="58" width="28" height="10" rx="2" fill="#ffffff" stroke="#000000" strokeWidth="2" />
 
               {/* Rear Tandem Wheels */}
-              <circle cx="36" cy="70" r="12" fill="#000000" />
-              <circle cx="36" cy="70" r="5" fill="#ffffff" />
-              <circle cx="65" cy="70" r="12" fill="#000000" />
-              <circle cx="65" cy="70" r="5" fill="#ffffff" />
+              <circle cx="36" cy="70" r="12" fill="#ffffff" stroke="#000000" strokeWidth="2.5" />
+              <circle cx="36" cy="70" r="4.5" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
+              <circle cx="65" cy="70" r="12" fill="#ffffff" stroke="#000000" strokeWidth="2.5" />
+              <circle cx="65" cy="70" r="4.5" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
 
               {/* Mid Axle Wheel */}
-              <circle cx="122" cy="70" r="12" fill="#000000" />
-              <circle cx="122" cy="70" r="5" fill="#ffffff" />
+              <circle cx="122" cy="70" r="12" fill="#ffffff" stroke="#000000" strokeWidth="2.5" />
+              <circle cx="122" cy="70" r="4.5" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
 
               {/* Front Steer Wheel */}
-              <circle cx="222" cy="70" r="12" fill="#000000" />
-              <circle cx="222" cy="70" r="5" fill="#ffffff" />
+              <circle cx="222" cy="70" r="12" fill="#ffffff" stroke="#000000" strokeWidth="2.5" />
+              <circle cx="222" cy="70" r="4.5" fill="#ffffff" stroke="#000000" strokeWidth="1.75" />
 
               {/* Ground baseline */}
               <line x1="2" y1="83" x2="276" y2="83" stroke="#000000" strokeWidth="1.5" />
@@ -454,40 +456,9 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
         </div>
 
         {/* 4. Bottom Maund & Fee Box (Full-Width Boxed Row) */}
-        <div className="grid grid-cols-[1.45fr_1.25fr_1.3fr] items-center border-x-[1.5px] border-b-[1.5px] border-black px-2.5 py-2 min-h-[52px]">
-          {/* Left Side: @40 Kg and @37.324 Kg Maunds */}
-          <div className="flex flex-col justify-center text-left space-y-1">
-            <div
-              className="flex items-center gap-2 font-receipt-sans font-bold tabular-nums whitespace-nowrap"
-              style={scaledFont(11)}
-            >
-              <span className="min-w-[6.2em] whitespace-nowrap">@40 Kg</span>
-              <span>{maunds40}</span>
-            </div>
-            <div
-              className="flex items-center gap-2 font-receipt-sans font-bold tabular-nums whitespace-nowrap"
-              style={scaledFont(11)}
-            >
-              <span className="min-w-[6.2em] whitespace-nowrap">@37.324 Kg</span>
-              <span>{maunds37324}</span>
-            </div>
-          </div>
-
-          {/* Center: Solid Black Rectangular Banner with White Nastaliq Text */}
-          <div className="flex items-center justify-center">
-            <div className="bg-black text-white px-5 py-1 flex items-center justify-center">
-              <span
-                className="font-urdu font-bold leading-[2.05] whitespace-nowrap"
-                style={scaledFont(14)}
-                dir="rtl"
-              >
-                {settings.serviceBanner}
-              </span>
-            </div>
-          </div>
-
-          {/* Right Side: Underlined Fee Amount + Urdu Receipt Confirmation */}
-          <div className="flex items-center justify-end gap-2">
+        <div className="grid grid-cols-[1.3fr_1.25fr_1.45fr] items-center border-x-[1.5px] border-b-[1.5px] border-black px-2.5 py-2 min-h-[52px]">
+          {/* Left Side: Underlined Fee Amount + Urdu Receipt Confirmation */}
+          <div className="flex items-center justify-start gap-2">
             <span
               className="font-receipt-sans font-bold border-b-[1.5px] border-black px-2 pb-0.5 tabular-nums whitespace-nowrap"
               style={scaledFont(12)}
@@ -501,6 +472,37 @@ export const ReceiptSlip: React.FC<ReceiptSlipProps> = ({ data, settings, classN
             >
               بصد شکریہ وصول پائے
             </span>
+          </div>
+
+          {/* Center: Ink-Saver Bordered Rectangular Banner with Black Nastaliq Text */}
+          <div className="flex items-center justify-center">
+            <div className="bg-white border-2 border-black text-black px-5 py-1 flex items-center justify-center">
+              <span
+                className="font-urdu font-bold leading-[2.05] whitespace-nowrap"
+                style={scaledFont(14)}
+                dir="rtl"
+              >
+                {settings.serviceBanner}
+              </span>
+            </div>
+          </div>
+
+          {/* Right Side: Two-Row @40 Kg Maunds */}
+          <div className="flex flex-col justify-center items-end text-right space-y-1">
+            <div
+              className="flex items-center gap-2 font-receipt-sans font-bold tabular-nums whitespace-nowrap"
+              style={scaledFont(11)}
+            >
+              <span className="min-w-[4.5em] text-left whitespace-nowrap">@40 Kg</span>
+              <span>{maunds40}</span>
+            </div>
+            <div
+              className="flex items-center gap-2 font-receipt-sans font-bold tabular-nums whitespace-nowrap"
+              style={scaledFont(11)}
+            >
+              <span className="min-w-[4.5em] text-left whitespace-nowrap">@40 Kg</span>
+              <span>{maunds40}</span>
+            </div>
           </div>
         </div>
       </div>
